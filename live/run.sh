@@ -25,26 +25,9 @@ cp -R "$mount/goneclean.app" /Applications/
 hdiutil detach -quiet "$mount"
 codesign --verify --strict /Applications/goneclean.app
 program=/Applications/goneclean.app/Contents/MacOS/goneclean
+goneclean() { "$program" "$@"; }
 
-# With FULL=1 goneclean gets Full Disk Access, which needs System Integrity Protection off. It counts for a program that
-# the system opened, and not for one of a terminal.
-if [ "${FULL:-}" = 1 ]; then
-  codesign -d -r- /Applications/goneclean.app 2> /dev/null | sed 's/^designated => //' > "$work/requirement.txt"
-  csreq -r "$work/requirement.txt" -b "$work/requirement"
-  sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags) values ('kTCCServiceSystemPolicyAllFiles', 'io.github.umpty.goneclean', 0, 2, 4, 1, X'$(xxd -p "$work/requirement" | tr -d '\n')', 'UNUSED', 0)"
-  sudo killall tccd || true
-  sleep 1
-  goneclean() {
-    rm -f "$work/stdout" "$work/stderr"
-    touch "$work/stdout" "$work/stderr"
-    open -n -W --stdout "$work/stdout" --stderr "$work/stderr" /Applications/goneclean.app --args "$@"
-    cat "$work/stdout"
-    cat "$work/stderr" >&2
-    ! grep -q '^goneclean: ' "$work/stderr" || grep -q 'nothing was changed$' "$work/stderr"
-  }
-else
-  goneclean() { "$program" "$@"; }
-fi
+# FULL=1 says that nothing is closed, as on a Mac with System Integrity Protection off. Containers have to go along then.
 
 cat > "$work/program.swift" << 'SOURCE'
 import Foundation
@@ -76,16 +59,16 @@ open -W "/Applications/Draft.app"
 
 mkdir -p "$library/Application Support/org.example.draft/deep" "$library/Application Support/Draft Board" \
   "$library/Caches/org.example.draft" "$library/Caches/org.example.draftsman" "$library/HTTPStorages/org.example.draft" \
-  "$HOME/Documents/org.example.draft"
+  "$HOME/Letters/org.example.draft"
 echo data > "$library/Application Support/org.example.draft/deep/file"
 echo locked > "$library/Application Support/org.example.draft/locked"
 chflags uchg "$library/Application Support/org.example.draft/locked"
 chmod 600 "$library/Application Support/org.example.draft/deep/file"
 xattr -w org.example.note kept "$library/Application Support/org.example.draft/deep/file"
 chmod +a "everyone deny delete" "$library/Application Support/org.example.draft/deep/file"
-ln -s "$HOME/Documents" "$library/Application Support/org.example.draft/way out"
+ln -s "$HOME/Letters" "$library/Application Support/org.example.draft/way out"
 echo same > "$library/Application Support/Draft Board/file"
-echo mine > "$HOME/Documents/org.example.draft/letter"
+echo mine > "$HOME/Letters/org.example.draft/letter"
 defaults write org.example.draftsman key -string neighbour
 defaults write org.example.draft.old key -string older
 job="$library/LaunchAgents/org.example.draft.helper.plist"
@@ -94,7 +77,7 @@ cat > "$job" << LIST
 <plist version="1.0"><dict><key>Label</key><string>org.example.draft.helper</string><key>ProgramArguments</key><array><string>/Applications/Draft Board.app/Contents/MacOS/program</string><string>wait</string></array><key>RunAtLoad</key><true/></dict></plist>
 LIST
 
-places=("/Applications/Draft Board.app" "/Applications/Draft.app" "$HOME/Documents" "$library/LaunchAgents" "$library/Application Support/org.example.draft"
+places=("/Applications/Draft Board.app" "/Applications/Draft.app" "$HOME/Letters" "$library/LaunchAgents" "$library/Application Support/org.example.draft"
   "$library/Application Support/Draft Board" "$library/Caches/org.example.draft" "$library/Caches/org.example.draftsman"
   "$library/HTTPStorages/org.example.draft" "$library/Containers/org.example.draft" "$library/Application Scripts/org.example.draft"
   "$library/Preferences/org.example.draftsman.plist" "$library/Preferences/org.example.draft.old.plist")
@@ -127,7 +110,7 @@ if goneclean remove "Draft Board" --yes | tee "$out/remove.txt"; then
     grep -q 'Containers/org.example.draft  (needs Full Disk Access)' "$out/show.txt" || fail "it does not say why the container stays"
   fi
   for path in "/Applications/Draft.app" "$library/Application Support/Draft Board/file" "$library/Caches/org.example.draftsman" \
-    "$HOME/Documents/org.example.draft/letter" "$library/Preferences/org.example.draft.old.plist"; do
+    "$HOME/Letters/org.example.draft/letter" "$library/Preferences/org.example.draft.old.plist"; do
     if [ ! -e "$path" ]; then fail "$path is gone too"; fi
   done
   goneclean history
