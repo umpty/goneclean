@@ -37,7 +37,10 @@ package struct SystemDesk: Desk {
   @concurrent package func find(_ application: Application, in inventory: Inventory) async
     -> Finding
   {
-    Finder(layout: layout, inventory: inventory, itself: itself).find(application)
+    Finder(
+      layout: layout, inventory: inventory, itself: itself,
+      readsContainers: facts.hasFullAccess()
+    ).find(application)
   }
 
   @concurrent package func measure(_ path: String) async -> Measure {
@@ -64,7 +67,10 @@ package struct SystemDesk: Desk {
   }
 
   @concurrent package func leftovers(in inventory: Inventory) async -> [Leftover] {
-    LeftoverFinder(layout: layout, inventory: inventory, isKnown: facts.knows).find().leftovers
+    LeftoverFinder(
+      layout: layout, inventory: inventory, readsContainers: facts.hasFullAccess(),
+      isKnown: facts.knows
+    ).find().leftovers
   }
 
   @concurrent package func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal {

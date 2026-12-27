@@ -26,14 +26,17 @@ package struct Leftover: Sendable, Identifiable {
 package struct LeftoverFinder: Sendable {
   package let layout: Layout
   package let inventory: Inventory
+  package let readsContainers: Bool
   /// Whether macOS knows a program with this identifier in some place that the inventory does not have.
   private let isKnown: @Sendable (Identifier) -> Bool
 
   private static let longestJob = 1 << 20
 
   package init(
-    layout: Layout, inventory: Inventory, isKnown: @escaping @Sendable (Identifier) -> Bool
+    layout: Layout, inventory: Inventory, readsContainers: Bool = true,
+    isKnown: @escaping @Sendable (Identifier) -> Bool
   ) {
+    self.readsContainers = readsContainers
     self.layout = layout
     self.inventory = inventory
     self.isKnown = isKnown
@@ -66,7 +69,13 @@ package struct LeftoverFinder: Sendable {
         continue
       }
       for name in names {
-        guard let identifier = identifier(of: name, in: place, folder), !isClaimed(identifier),
+        var identifier = identifier(of: name, in: place, folder)
+        if place.kind == .container, Container.isNumbered(name) {
+          do throws(FileProblem) {
+            identifier = try Container.identifier(of: name, in: folder, mayRead: readsContainers)
+          } catch { unseen.append(error) }
+        }
+        guard let identifier, !isClaimed(identifier),
           !isClaimed(identifier.bare),
           let identity = try? folder.identity(of: name), identity.kind != .link
         else { continue }

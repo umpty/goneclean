@@ -71,10 +71,15 @@ package struct Finder: Sendable {
   package let inventory: Inventory
   /// The identifier of this program.
   package let itself: String
+  /// Without Full Disk Access, macOS asks its user before a program may look into the container of another one.
+  package let readsContainers: Bool
 
   private static let longestJob = 1 << 20
 
-  package init(layout: Layout, inventory: Inventory, itself: String) {
+  package init(
+    layout: Layout, inventory: Inventory, itself: String, readsContainers: Bool = true
+  ) {
+    self.readsContainers = readsContainers
     self.layout = layout
     self.inventory = inventory
     self.itself = itself
@@ -122,11 +127,19 @@ package struct Finder: Sendable {
           continue
         }
         for entry in entries {
-          let found: (Match, String)?
+          var found: (Match, String)?
           if place.forms.contains(where: { if case .job = $0 { true } else { false } }) {
             found = matchJob(entry, in: folder, application, others, &unseen)
           } else {
             found = match(entry, in: place, application, others)
+          }
+          if found == nil, place.kind == .container, Container.isNumbered(entry) {
+            do throws(FileProblem) {
+              let name = try Container.identifier(of: entry, in: folder, mayRead: readsContainers)
+              if let name, let match = self.match(name, application, others) {
+                found = (match, name.text)
+              }
+            } catch { unseen.append(error) }
           }
           guard let (match, evidence) = found else {
             if names.contains(entry.lowercased()), [.data, .cache, .logs].contains(place.kind) {

@@ -30,7 +30,9 @@ struct Scene {
       layout, signatures: CodeSignatures(), elsewhere: facts.applicationsElsewhere())
     return Scene(
       layout: layout, facts: facts, inventory: inventory,
-      finder: Finder(layout: layout, inventory: inventory, itself: Program.identifier))
+      finder: Finder(
+        layout: layout, inventory: inventory, itself: Program.identifier,
+        readsContainers: facts.hasFullAccess()))
   }
 
   private static func real(_ path: String) throws -> String {
@@ -55,6 +57,9 @@ struct Scene {
   }
 
   func leftovers() -> LeftoverFinder.Result {
-    LeftoverFinder(layout: layout, inventory: inventory, isKnown: facts.knows).find()
+    LeftoverFinder(
+      layout: layout, inventory: inventory, readsContainers: facts.hasFullAccess(),
+      isKnown: facts.knows
+    ).find()
   }
 }

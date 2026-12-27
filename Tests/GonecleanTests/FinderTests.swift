@@ -215,6 +215,25 @@ struct FinderTests {
       ])
   }
 
+  @Test func readsWhoseContainerANumberIs() async throws {
+    let stage = try Stage()
+    try stage.bundle("Applications/Writer.app", "org.example.writer")
+    let folder = "\(library)/Containers"
+    let numbers = ["0A1B2C3D-0000-1111-2222-333344445555", "0A1B2C3D-0000-1111-2222-333344446666"]
+    for (number, identifier) in zip(numbers, ["org.example.writer", "org.other.app"]) {
+      try stage.list(
+        "\(folder)/\(number)/.com.apple.containermanagerd.metadata.plist",
+        ["MCMMetadataIdentifier": identifier])
+    }
+    let inventory = await stage.inventory()
+    let finding = try await stage.find("Writer")
+    #expect(finding.items.dropFirst().map(\.path) == ["\(stage.root)/\(folder)/\(numbers[0])"])
+    let blind = Finder(
+      layout: stage.layout, inventory: inventory, itself: "x", readsContainers: false
+    ).find(finding.application)
+    #expect(blind.items.count == 1 && blind.unseen.count == 2)
+  }
+
   @Test func followsNoLink() async throws {
     let stage = try Stage()
     try stage.bundle("Applications/Writer.app", "org.example.writer")

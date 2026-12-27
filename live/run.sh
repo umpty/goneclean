@@ -131,6 +131,24 @@ chflags nouchg "/Applications/Locked.app"
 "$goneclean" put-back
 [ "$(defaults read org.example.locked key)" = first ] || fail "the settings are not back"
 
+mv "/Applications/Locked.app" "$work/"
+"$goneclean" leftovers | tee "$out/leftovers.txt"
+grep -q '^org.example.locked' "$out/leftovers.txt" || fail "what Locked left behind is not found"
+"$goneclean" leftovers --remove org.example.locked --yes
+[ ! -e "$library/Preferences/org.example.locked.plist" ] || fail "the leftover is still there"
+"$goneclean" put-back
+[ "$(defaults read org.example.locked key)" = first ] || fail "the leftover is not back"
+
+if command -v brew > /dev/null; then
+  brew install --quiet --cask keepingyouawake
+  "$goneclean" show KeepingYouAwake
+  "$goneclean" remove KeepingYouAwake --yes || fail "removing a cask"
+  if brew list --cask | grep -q keepingyouawake; then fail "Homebrew still lists the cask"; fi
+  "$goneclean" put-back || fail "putting a cask back"
+  brew list --cask | grep -q keepingyouawake || fail "Homebrew does not list the cask again"
+  brew uninstall --quiet --cask keepingyouawake || fail "Homebrew cannot remove the cask anymore"
+fi
+
 sudo cp -R "/Applications/Draft.app" "/Applications/Of Root.app"
 sudo chown -R root:wheel "/Applications/Of Root.app"
 "$goneclean" remove "/Applications/Of Root.app" --yes > "$out/root.txt" 2>&1 || true
