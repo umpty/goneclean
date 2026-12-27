@@ -19,7 +19,7 @@ Applications are read at the same time in a task group, one task each. Everythin
 
 ## Data
 
-Nothing is stored.
+Every removal is a file in `~/Library/Application Support/goneclean/removals`: JSON with a `format` number. One of a newer version is refused.
 
 ## Flows
 
