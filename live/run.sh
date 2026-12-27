@@ -100,7 +100,7 @@ goneclean remove "Draft" --yes --quit > "$out/quit.txt" 2>&1 || fail "quitting f
 if pgrep -f "Draft.app.*wait" > /dev/null; then fail "it did not quit"; fi
 goneclean put-back || fail "putting back what was quit"
 
-if goneclean remove "Draft Board" --yes | tee "$out/remove.txt"; then
+if goneclean remove "Draft Board" --yes 2>&1 | tee "$out/remove.txt"; then
   snapshot "$work/after"
   for path in "/Applications/Draft Board.app" "$library/Application Support/org.example.draft" "$library/Caches/org.example.draft" \
     "$library/HTTPStorages/org.example.draft" "$job"; do
@@ -110,6 +110,7 @@ if goneclean remove "Draft Board" --yes | tee "$out/remove.txt"; then
     [ ! -e "$library/Containers/org.example.draft" ] || fail "the container is still there"
   else
     grep -q 'Containers/org.example.draft  (needs Full Disk Access)' "$out/show.txt" || fail "it does not say why the container stays"
+    grep -q '^goneclean: stays: ' "$out/remove.txt" || fail "it does not say at the end that the container stays"
   fi
   for path in "/Applications/Draft.app" "$library/Application Support/Draft Board/file" "$library/Caches/org.example.draftsman" \
     "$HOME/Letters/org.example.draft/letter" "$library/Preferences/org.example.draft.old.plist"; do
