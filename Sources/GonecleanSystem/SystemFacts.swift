@@ -1,0 +1,65 @@
+import CoreServices
+package import Foundation
+package import GonecleanCore
+import GonecleanFiles
+
+/// What macOS knows about applications. It only answers for the real Mac.
+package struct SystemFacts: Sendable {
+  private static let patience: TimeInterval = 10
+
+  private let layout: Layout
+
+  package init(layout: Layout) { self.layout = layout }
+
+  /// Applications that Spotlight knows, wherever they are. Empty when Spotlight is off.
+  package func applicationsElsewhere() -> [String] {
+    guard layout.isReal else { return [] }
+    let answer = Tool.run(
+      "/usr/bin/mdfind", ["-0", "kMDItemContentType == 'com.apple.application-bundle'"],
+      patience: Self.patience)
+    guard let answer, answer.status == 0 else { return [] }
+    return answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
+      .filter { path in !path.dropLast(4).contains(".app/") }
+  }
+
+  /// When an application was opened last, as far as Spotlight knows.
+  package func lastUse(of path: String) -> Date? {
+    guard let item = MDItemCreate(nil, path as CFString) else { return nil }
+    return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+  }
+
+  /// Whether the protected folders can be read. Finding out by reading one would make macOS ask.
+  package func hasFullAccess() -> Bool {
+    guard layout.isReal else { return true }
+    return
+      (try? Folder("\(layout.home)/Library/Application Support/com.apple.TCC").names()) != nil
+  }
+}
+
+/// Runs a program of macOS and collects what it says.
+package enum Tool {
+  package struct Answer: Sendable {
+    package let status: Int32
+    package let output: Data
+  }
+
+  /// Nothing when it cannot be started or takes too long.
+  package static func run(_ path: String, _ arguments: [String], patience: TimeInterval) -> Answer?
+  {
+    let process = Process()
+    process.executableURL = URL(filePath: path)
+    process.arguments = arguments
+    process.standardInput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    do { try process.run() } catch { return nil }
+    let limit = DispatchWorkItem { process.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: limit)
+    let output = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+    process.waitUntilExit()
+    limit.cancel()
+    return process.terminationReason == .exit
+      ? Answer(status: process.terminationStatus, output: output) : nil
+  }
+}

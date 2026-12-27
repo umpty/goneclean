@@ -4,28 +4,45 @@
 
 Removes applications from a Mac with everything that belongs to them, and puts them back when you change your mind.
 
-Not released yet.
+Not released yet. What works today is finding: it shows what belongs to an application and changes nothing.
 
 ## Install and update
 
+Needs macOS 15 or newer. Until the first release it is built from the source, with Xcode 27.3:
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- goneclean
+git clone https://github.com/umpty/goneclean
+cd goneclean
+make build
+dist/bin/goneclean --help
 ```
 
-Run the same command again to update. With Homebrew: `brew install umpty/tap/goneclean` and `brew upgrade`.
+To update: `git pull` and `make build`.
 
 ## Usage
 
 ```sh
-goneclean
-goneclean umpty
+goneclean list
+goneclean list --sort size
+goneclean list --sort used
+goneclean show TextTool
 ```
 
-```swift
-import Goneclean
+An application is given by its whole name, its identifier or its path. `show` sorts what it finds:
 
-print(greet("umpty"))
-```
+- **Belongs to it**: it has the identifier of the application, and no other application uses it.
+- **May belong to it**: its name only begins with the identifier.
+- **Stays**: another application uses it, it syncs with iCloud, it is a link, or it needs an administrator. It says which.
+- **Has only the same name**: a folder that is called like the application. A name proves nothing.
+- **Not looked at**: what macOS did not allow to read.
+
+It looks for settings, data, containers, caches, web data, logs, open windows, recent documents, scripts, background agents, and what Homebrew keeps about it. It does not look at documents, the keychain, and temporary files, which macOS clears by itself.
+
+With `--json` the answer is JSON: one object for `show`, one on each line for `list`. Each item of `show` has a `path`, a `kind`, its size in `bytes`, how many folders were `unread`, the `evidence` it was found by, and a `standing`: `chosen`, `offered` or `kept`, with a `reason`.
+
+Without Full Disk Access for the terminal, the size of containers is not known and some folders cannot be read.
+
+Exit codes: 0 success, 1 failure, 2 wrong usage.
 
 ## Development
 
