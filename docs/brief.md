@@ -31,6 +31,7 @@ Read are their pages and reports, not their code.
 1. Only an identifier counts. What has merely the same name is shown and stays.
 2. It reads what every other application uses, so what is shared stays, and says who shares it.
 3. It says what it did not look at.
+4. Everything comes back in one step, byte for byte, with rights and attributes, or not at all.
 
 ## Stack
 
@@ -44,7 +45,7 @@ In this order, each a slice that works by itself:
 2. Removing it to the Trash, and putting it back.
 3. The window.
 4. Leftovers of applications that are gone.
-5. The applications of macOS, with what is proven to work.
+5. The applications of macOS, with what is [proven to work](architecture.md#applications-of-macos).
 
 ## The worst faults
 

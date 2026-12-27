@@ -18,7 +18,7 @@ Choose an application on the left. On the right is everything that was found, in
 
 - **Belongs to it**: it has the identifier of the application, and no other application uses it. This goes.
 - **May belong to it**: its name only begins with the identifier, or it is a container with documents in it. This goes only when you check it.
-- **Stays**: another application uses it, it syncs with iCloud, it is a link, or it needs an administrator. It says which.
+- **Stays**: another application uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it. It says which.
 - **Has only the same name**: a folder that is called like the application. A name proves nothing, so it stays.
 - **Not looked at**: what macOS did not allow to read.
 
@@ -28,11 +28,19 @@ Choose an application on the left. On the right is everything that was found, in
 
 It looks for settings, data, containers, caches, web data, logs, open windows, recent documents, scripts, background agents, and what Homebrew keeps about it. It never looks in Documents, the keychain and iCloud Drive.
 
+**macOS** lists the applications that are a part of macOS. macOS keeps them on a sealed disk, so they cannot be removed and take the same space for ever. **Hide** does what works and lasts after a restart: it takes one out of the Dock and switches its widgets off. It stays in Apps and in Spotlight. **Show Again** brings back what was hidden.
+
+### Permissions
+
+- **Full Disk Access** is not needed, but without it macOS does not let goneclean move or measure containers, where applications from the App Store keep everything. They then stay, and the list says so. Turn it on for goneclean in System Settings, Privacy & Security, Full Disk Access. For the command it is the terminal that needs it.
+- **The password of an administrator** is asked for when something in the list belongs to one, such as an application that an installer put there, or a service. macOS asks for it, for exactly the paths in the list. Without it nothing is removed at all.
+
 ### What it cannot remove
 
 - Parts of macOS.
 - An application with a system extension, such as some VPN programs. Use its own uninstaller, or move it to the Trash in the Finder.
-- What belongs to an administrator, such as services in `/Library`. It is listed.
+- An application that is not in `/Applications` or `~/Applications`, or on another disk.
+- What an application keeps in a folder with only its name, such as `~/Library/Application Support/TextTool`. It is listed, and you decide in the Finder.
 
 ### In a terminal
 
@@ -52,11 +60,13 @@ goneclean history
 goneclean put-back
 goneclean leftovers
 goneclean leftovers --remove org.example.texttool
+goneclean hide Chess
+goneclean hide Chess --undo
 ```
 
 An application is given by its whole name, its identifier or its path. `remove` shows the list and asks first. `--keep` leaves a path of the list alone, and `--with` takes one along that only may belong to it.
 
-`show`, `list`, `history` and `leftovers` have `--json`: one object for `show`, one on each line for the others. Each item of `show` has a `path`, a `kind`, its size in `bytes`, how many folders were `unread`, the `evidence` it was found by, whether it `hasDocuments`, and a `standing`: `chosen`, `offered` or `kept`, with a `reason`.
+`show`, `list`, `history` and `leftovers` have `--json`: one object for `show`, one on each line for the others. Each item of `show` has a `path`, a `kind`, its size in `bytes`, how many folders were `unread`, the `evidence` it was found by, whether it `hasDocuments` or `needsAdministrator`, and a `standing`: `chosen`, `offered` or `kept`, with a `reason`.
 
 Exit codes: 0 success, 1 failure, 2 wrong usage.
 
