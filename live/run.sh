@@ -178,7 +178,7 @@ defaults read com.apple.dock persistent-apps | grep bundle-identifier | diff "$w
 if widget | grep -q '^ *-'; then fail "the widget is still off"; fi
 
 # Made by somebody that Apple knows, which macOS protects more than the others.
-curl -fsSL -o "$work/real.zip" https://github.com/newmarcel/KeepingYouAwake/releases/download/1.6.8/KeepingYouAwake-1.6.8.zip
+curl -fsSL --retry 3 -o "$work/real.zip" https://github.com/newmarcel/KeepingYouAwake/releases/download/1.6.8/KeepingYouAwake-1.6.8.zip
 ditto -x -k "$work/real.zip" /Applications
 goneclean show /Applications/KeepingYouAwake.app || fail "showing a signed application"
 goneclean remove /Applications/KeepingYouAwake.app --yes || fail "removing a signed application"
@@ -190,7 +190,7 @@ rm -rf /Applications/KeepingYouAwake.app
 bundle "$work/Of Root.app" org.example.ofroot
 codesign --force --sign - "$work/Of Root.app"
 sudo cp -R "$work/Of Root.app" /Applications/
-sudo mkdir -p "/Library/Application Support/org.example.ofroot"
+sudo mkdir -p "/Library/Application Support/org.example.ofroot" /Library/PrivilegedHelperTools
 echo root | sudo tee "/Library/Application Support/org.example.ofroot/file" > /dev/null
 sudo cp -R "$work/Of Root.app/Contents/MacOS/program" /Library/PrivilegedHelperTools/org.example.ofroot.service
 service=/Library/LaunchDaemons/org.example.ofroot.service.plist
