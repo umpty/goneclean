@@ -23,7 +23,7 @@ struct WordsTests {
     let stage = try Stage()
     try stage.bundle("Applications/Evil\n  1 GB  ~/Documents.app", "org.evil.app")
     let finding = try await stage.find("org.evil.app")
-    let text = Report(finding, hasFullAccess: true, home: stage.layout.home).text(
+    let text = Report(finding, hasFullAccess: true).text(
       home: stage.layout.home)
     #expect(!text.contains("\n  1 GB"))
     #expect(text.contains("Evil\\u{a}"))

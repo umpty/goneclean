@@ -31,7 +31,7 @@ package struct Report: Encodable, Sendable {
   package let sees: Bool
 
   package init(
-    _ finding: Finding, hasFullAccess: Bool, home: String,
+    _ finding: Finding, chosen: Set<String>? = nil, hasFullAccess: Bool,
     measure: (Item) -> Measure = { Measure.of($0.path) }
   ) {
     let application = finding.application
@@ -48,8 +48,9 @@ package struct Report: Encodable, Sendable {
       let size = isClosed ? Measure(unread: 1) : measure(item)
       let (standing, reason): (String, String?) =
         switch item.standing {
+        case .chosen where chosen?.contains(item.path) == false: ("kept", "you keep it")
         case .chosen: ("chosen", nil)
-        case .offered: ("offered", nil)
+        case .offered: (chosen?.contains(item.path) == true ? "chosen" : "offered", nil)
         case .kept(let reason): ("kept", Words.reason(reason))
         }
       return Line(

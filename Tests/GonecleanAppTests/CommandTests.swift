@@ -142,4 +142,66 @@ struct CommandTests {
     #expect(answer.status == 1)
     #expect(answer.diagnostics.contains("cannot write the output"))
   }
+
+  /// All files that are not of goneclean itself, with their content.
+  private func files(_ root: Root) throws -> [String: Data] {
+    var all: [String: Data] = [:]
+    for path in try FileManager.default.subpathsOfDirectory(atPath: root.path)
+    where !path.contains("Support/goneclean") {
+      all[path] = FileManager.default.contents(atPath: "\(root.path)/\(path)") ?? Data()
+    }
+    return all
+  }
+
+  @Test func removesAndPutsBack() throws {
+    let root = try Root()
+    let before = try files(root)
+    let dry = try goneclean("remove", "Writer", "--dry-run", root: root.path)
+    #expect(dry.status == 0 && dry.diagnostics.contains("nothing was changed"))
+    #expect(try files(root) == before)
+
+    let done = try goneclean("remove", "Writer", "--yes", root: root.path)
+    #expect(done.status == 0 && done.output.contains("Moved 2 things to the Trash."))
+    #expect(done.output.hasPrefix(dry.output))
+    let after = try files(root).keys.filter { !$0.hasPrefix("home/.Trash") }
+    #expect(!after.contains { $0.hasPrefix("Applications/Writer.app") })
+    #expect(after.contains("home/Library/Preferences/org.example.writer.pro.plist"))
+    #expect(after.contains("home/Documents/org.example.writer/letter"))
+    #expect(try goneclean("history", root: root.path).output.contains("in the Trash"))
+
+    let words = try #require(done.output.split(separator: "goneclean ").last).split(
+      whereSeparator: \.isWhitespace)
+    let back = try goneclean(String(words[0]), String(words[1]), root: root.path)
+    #expect(back.status == 0 && back.output == "Put back Writer: 2 things\n")
+    #expect(try files(root).filter { !$0.key.hasPrefix("home/.Trash") } == before)
+    let history = try goneclean("history", "--json", root: root.path)
+    #expect(history.output.contains("\"state\":\"put back\""))
+    #expect(try goneclean("put-back", root: root.path).status == 1)
+  }
+
+  @Test func takesAndKeepsWhatIsSaid() throws {
+    let root = try Root()
+    let library = "\(root.path)/home/Library"
+    let offered = "\(library)/Preferences/org.example.writer.pro.plist"
+    let cache = "\(library)/Caches/org.example.writer"
+    for wrong in [
+      "\(library)/Application Support/Writer", "\(root.path)/home/Documents", "/", cache,
+    ] {
+      let answer = try goneclean("remove", "Writer", "--yes", "--with", wrong, root: root.path)
+      #expect(answer.status == 1 && answer.diagnostics.contains("is not in the list"))
+    }
+    let done = try goneclean(
+      "remove", "Writer", "--yes", "--with", offered, "--keep", cache, root: root.path)
+    #expect(done.status == 0 && done.output.contains("(you keep it)"))
+    #expect(!FileManager.default.fileExists(atPath: offered))
+    #expect(FileManager.default.fileExists(atPath: cache))
+  }
+
+  @Test func doesNotRemoveWithoutAnAnswer() throws {
+    let root = try Root()
+    let answer = try goneclean("remove", "Writer", root: root.path)
+    #expect(answer.status == 2 && answer.diagnostics.contains("--yes"))
+    #expect(try goneclean("put-back", "ab", root: root.path).status == 2)
+    #expect(try goneclean("put-back", "abcdef", root: root.path).status == 1)
+  }
 }

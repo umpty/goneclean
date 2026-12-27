@@ -4,7 +4,7 @@
 
 Removes applications from a Mac with everything that belongs to them, and puts them back when you change your mind.
 
-Not released yet. What works today is finding: it shows what belongs to an application and changes nothing.
+Not released yet. What works today is a command for the terminal.
 
 ## Install and update
 
@@ -26,7 +26,13 @@ goneclean list
 goneclean list --sort size
 goneclean list --sort used
 goneclean show TextTool
+goneclean remove TextTool --dry-run
+goneclean remove TextTool
+goneclean history
+goneclean put-back
 ```
+
+`remove` shows the list, asks, and moves everything to the Trash in one folder. `put-back` brings all of it back to its old place, or nothing when something else is there now. When something fails halfway, everything moves back. An application that runs has to be quit first, or with `--quit`. What belongs to an administrator is refused.
 
 An application is given by its whole name, its identifier or its path. `show` sorts what it finds:
 

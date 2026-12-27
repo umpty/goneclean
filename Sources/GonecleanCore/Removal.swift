@@ -1,0 +1,119 @@
+package import Foundation
+package import GonecleanFiles
+
+/// One removal, as it is remembered on the disk. It is written before the first change and says enough to undo it.
+package struct Removal: Codable, Sendable, Identifiable {
+  package enum State: String, Codable, Sendable {
+    /// Begun and not finished. After a crash some of it is moved.
+    case moving
+    case removed
+    case putBack
+  }
+
+  package struct Entry: Codable, Equatable, Sendable {
+    package let path: String
+    package let kind: Kind
+    package let identity: FileIdentity
+    /// The job of launchd that ran, so that it is started again.
+    package var job: String?
+  }
+
+  package static let format = 1
+
+  package let format: Int
+  package let id: UUID
+  package let date: Date
+  package let name: String
+  package let identifier: String?
+  package let version: String?
+  package var state: State
+  package var entries: [Entry]
+  /// The folder that holds everything. In it each thing has its whole old path.
+  package var folder: String
+  package var folderIdentity: FileIdentity
+
+  /// Enough of the identifier to type.
+  package var shortName: String { String(id.uuidString.lowercased().prefix(8)) }
+
+  package static func read(_ data: Data) throws -> Removal {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return try decoder.decode(Removal.self, from: data)
+  }
+
+  package func data() throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    return try encoder.encode(self)
+  }
+}
+
+/// A program that runs, and lies in an application.
+package struct RunningProgram: Equatable, Sendable {
+  package let process: Int32
+  package let path: String
+
+  package init(process: Int32, path: String) {
+    self.process = process
+    self.path = path
+  }
+
+  /// Extensions and services are started and ended by macOS, and do not hold an application back.
+  package var isOfMacOS: Bool { path.contains(".appex/") || path.contains(".xpc/") }
+}
+
+/// What macOS does during a removal.
+package protocol Surroundings: Sendable {
+  func programs(inside path: String) -> [RunningProgram]
+  /// Moves a folder to the Trash and says where it is now.
+  func trash(_ path: String) throws -> String
+  /// Ends a job of launchd, and says whether it was there.
+  func end(job label: String) -> Bool
+  /// Starts a job of launchd again.
+  func start(jobAt path: String) -> Bool
+  /// Tells macOS that settings on the disk are not the ones that it remembers.
+  func forgetSettings()
+  func register(_ application: String)
+}
+
+/// Why nothing was removed or put back.
+package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
+  case obstacle(Finding.Obstacle)
+  case running([String])
+  case notInList(String)
+  case changed(String)
+  case otherDisk(String)
+  case needsAdministrator(String)
+  case nothingChosen
+  case failed(String)
+  /// It failed, and not everything could be moved back. The removal is remembered and can be put back later.
+  case stuck(String, UUID)
+  case occupied([String])
+  case gone(String)
+  case alreadyBack
+  case newer
+
+  package var description: String {
+    func list(_ paths: [String]) -> String {
+      paths.map(Words.plain).joined(separator: ", ")
+    }
+    return switch self {
+    case .obstacle(let obstacle): Words.obstacle(obstacle)
+    case .running(let names): "\(list(names)) still runs, quit it first"
+    case .notInList(let path): "\(Words.plain(path)) is not in the list of what may go"
+    case .changed(let path):
+      "\(Words.plain(path)) changed since the list was made. Nothing was changed"
+    case .otherDisk(let path): "\(Words.plain(path)) is on another disk"
+    case .needsAdministrator(let path): "\(Words.plain(path)) belongs to an administrator"
+    case .nothingChosen: "nothing is chosen"
+    case .failed(let text): "\(Words.plain(text)). Nothing was changed"
+    case .stuck(let text, let id):
+      "\(Words.plain(text)), and not everything could be moved back. goneclean put-back \(id) tries again"
+    case .occupied(let paths): "something else is there now: \(list(paths)). Nothing was changed"
+    case .gone(let path): "\(Words.plain(path)) is not in the Trash anymore. Nothing was changed"
+    case .alreadyBack: "it was put back already"
+    case .newer: "a newer goneclean removed it, use that one"
+    }
+  }
+}
