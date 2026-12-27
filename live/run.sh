@@ -236,10 +236,11 @@ if [ "${FULL:-}" = 1 ]; then
   [ ! -e /Applications/Clicked.app ] || fail "the window did not remove it"
   look removed
   "$work/window" press "Put Back" || fail "the button Put Back"
-  "$work/window" see org.example.clicked || fail "the page after putting back"
+  "$work/window" see "Belongs to it" || fail "the page after putting back"
   [ -e /Applications/Clicked.app ] || fail "the window did not put it back"
   "$work/window" press Leftovers || fail "the button Leftovers"
   sleep 2
+  "$work/window" see org.example.locked || fail "the page of leftovers"
   look leftovers
 fi
 before=$(ps -o time= -p "$process")

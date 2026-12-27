@@ -1,13 +1,6 @@
 name: live
 
 on:
-  pull_request:
-    paths:
-      - Sources/GonecleanFiles/**
-      - Sources/GonecleanSystem/**
-      - Sources/GonecleanCore/Remover.swift
-      - live/**
-      - .github/workflows/live.yml
   workflow_dispatch:
 
 permissions:

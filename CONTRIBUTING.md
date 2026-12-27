@@ -36,7 +36,7 @@ The selected row of a list is black in them, because its colour is made by the s
 
 ## A Mac that is thrown away
 
-`live/run.sh` installs the disk image from `make bundle`, makes applications up, removes them and puts them back, and compares every file, right and attribute. It only runs on a worker of GitHub, in `live.yml`.
+`live/run.sh` installs the disk image from `make bundle`, makes applications up, removes them and puts them back, and compares every file, right and attribute. It only runs on a worker of GitHub, in `live.yml`, which somebody starts by hand before a release.
 
 ## Deviations
 

@@ -17,12 +17,17 @@ final class FakeDesk: Desk {
   var asked: [[String]] = []
   var measured: Set<String> = []
   var left: [Leftover] = []
+  /// Something that a person does while everything is read again.
+  var reading: (() -> Void)?
   var shelf = Presence(isInDock: true, widgets: [:])
 
   nonisolated func isShown(_ application: Application) -> Bool {
     application.path.hasPrefix("/Applications/")
   }
-  @MainActor func inventory() async -> Inventory { Inventory(applications: applications) }
+  @MainActor func inventory() async -> Inventory {
+    reading?()
+    return Inventory(applications: applications)
+  }
   @MainActor func find(_ application: Application, in inventory: Inventory) async -> Finding {
     findings[application.path]
       ?? Finding(

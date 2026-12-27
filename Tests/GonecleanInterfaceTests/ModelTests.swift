@@ -45,6 +45,19 @@ struct ModelTests {
     #expect(model.gone.isEmpty)
   }
 
+  @Test func leavesAPersonOnThePageThatHeWentTo() async throws {
+    let desk = desk()
+    let model = try await opened(desk)
+    desk.reading = { model.page = .builtIn }
+    await model.remove()
+    #expect(model.page == .builtIn && model.chosenRemoval != nil)
+    desk.reading = nil
+    model.page = .removed
+    desk.reading = { model.page = .leftovers }
+    await model.putBack()
+    #expect(model.page == .leftovers && model.problem == nil)
+  }
+
   @Test func saysWhyNothingWasRemoved() async throws {
     let desk = desk()
     let model = try await opened(desk)

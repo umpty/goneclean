@@ -258,9 +258,11 @@ package final class Model {
         return
       }
       work = nil
+      let start = page
       await refresh()
-      page = .removed
       chosenRemoval = removal.id
+      // Somebody who went to another page in the meantime stays there.
+      if page == start { page = .removed }
     } catch {
       work = nil
       await refresh()
@@ -305,11 +307,11 @@ package final class Model {
       work = nil
       await refresh()
       if let path = done.entries.first(where: { $0.kind == .application })?.path {
-        page = .applications
         selection = path
+        if page == .removed { page = .applications }
       } else {
-        page = .leftovers
         chosenLeftover = done.identifier
+        if page == .removed { page = .leftovers }
       }
     } catch {
       work = nil
