@@ -337,7 +337,7 @@ struct FinderTests {
     try stage.file("\(library)/Caches/org.example.writer/x")
     let before = try stage.snapshot()
     let finding = try await stage.find("Writer")
-    _ = Report(finding, hasFullAccess: true, home: stage.layout.home)
+    _ = Report(finding, hasFullAccess: true)
     #expect(try stage.snapshot() == before)
   }
 

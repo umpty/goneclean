@@ -33,6 +33,10 @@ package enum Words {
     return "\(tenths / 10).\(tenths % 10) \(units[unit])"
   }
 
+  package static func count(_ things: Int) -> String {
+    things == 1 ? "1 thing" : "\(things) things"
+  }
+
   package static func kind(_ kind: Kind) -> String {
     switch kind {
     case .application: "Application"

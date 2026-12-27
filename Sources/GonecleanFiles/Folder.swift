@@ -204,4 +204,84 @@ package final class Folder: Sendable {
     guard length >= 0 else { throw FileProblem(path: place(name), code: errno) }
     return String(decoding: space.prefix(length).map(UInt8.init(bitPattern:)), as: UTF8.self)
   }
+
+  /// Moves something into another folder on the same disk. It never replaces what is there already, and a link is
+  /// moved as a link.
+  package func move(_ name: String, to other: Folder, as new: String) throws(FileProblem) {
+    try check(name)
+    try other.check(new)
+    // Swift imports these two only as macros that it cannot read.
+    let refuseEveryLink: UInt32 = 0x10
+    let flags = UInt32(RENAME_EXCL) | refuseEveryLink
+    // SAFETY: both names end with zero.
+    guard unsafe renameatx_np(descriptor, name, other.descriptor, new, flags) == 0 else {
+      throw FileProblem(path: errno == EEXIST ? other.place(new) : place(name), code: errno)
+    }
+  }
+
+  /// Opens a folder below this one, and makes what is missing of the way for the owner only.
+  package func making(_ relative: String) throws(FileProblem) -> Folder {
+    var folder = self
+    for part in relative.split(separator: "/").map(String.init) {
+      try folder.check(part)
+      // SAFETY: the name ends with zero.
+      if unsafe mkdirat(folder.descriptor, part, 0o700) != 0, errno != EEXIST {
+        throw FileProblem(path: folder.place(part), code: errno)
+      }
+      folder = try folder.folder(part)
+    }
+    return folder
+  }
+
+  /// Writes a file so that either the old or the new content is there, also when the power fails.
+  package func write(_ data: Data, as name: String) throws(FileProblem) {
+    try check(name)
+    let draft = ".\(name).draft"
+    // SAFETY: the names end with zero, here and below.
+    unsafe unlinkat(descriptor, draft, 0)
+    let flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC
+    let file = unsafe openat(descriptor, draft, flags, 0o600)
+    guard file >= 0 else { throw FileProblem(path: place(draft), code: errno) }
+    defer { close(file) }
+    var rest = [UInt8](data)[...]
+    while !rest.isEmpty {
+      // SAFETY: the bytes live for the length of the call.
+      let count = rest.withUnsafeBytes {
+        unsafe Darwin.write(file, $0.baseAddress, $0.count)
+      }
+      if count < 0, errno == EINTR { continue }
+      guard count > 0 else { throw FileProblem(path: place(draft), code: errno) }
+      rest = rest.dropFirst(count)
+    }
+    guard fcntl(file, F_FULLFSYNC) == 0 || fsync(file) == 0,
+      unsafe renameat(descriptor, draft, descriptor, name) == 0
+    else { throw FileProblem(path: place(name), code: errno) }
+    fsync(descriptor)
+  }
+
+  /// Whether the user may change what is in it.
+  package func mayChange() -> Bool {
+    // SAFETY: "." ends with zero.
+    unsafe faccessat(descriptor, ".", W_OK | X_OK, 0) == 0
+  }
+
+  /// Removes a folder, only when nothing is in it.
+  package func removeEmpty(_ name: String) throws(FileProblem) {
+    try check(name)
+    // SAFETY: the name ends with zero.
+    guard unsafe unlinkat(descriptor, name, AT_REMOVEDIR) == 0 else {
+      throw FileProblem(path: place(name), code: errno)
+    }
+  }
+
+  /// Removes a plain file that this program wrote itself.
+  package func removeOwnFile(_ name: String) throws(FileProblem) {
+    guard try identity(of: name).kind == .file else {
+      throw FileProblem(path: place(name), code: EFTYPE)
+    }
+    // SAFETY: the name ends with zero.
+    guard unsafe unlinkat(descriptor, name, 0) == 0 else {
+      throw FileProblem(path: place(name), code: errno)
+    }
+  }
 }
