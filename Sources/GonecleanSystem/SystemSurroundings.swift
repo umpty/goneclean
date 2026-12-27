@@ -67,6 +67,48 @@ package struct SystemSurroundings: Surroundings {
     LSRegisterURL(URL(filePath: application) as CFURL, true)
   }
 
+  package func moveAsAdministrator(_ errand: Errand) throws {
+    guard layout.isReal, let program = Bundle.main.executablePath else {
+      throw Refusal.noAdministrator
+    }
+    let words = [Self.word, try JSONEncoder().encode(errand).base64EncodedString()]
+    let answer: Tool.Answer?
+    if getppid() == 1 {
+      // The system asks for the password in a window of its own, and this program never sees it.
+      let script = """
+        on run words
+          set command to quoted form of item 1 of words & " " & item 2 of words & " " & item 3 of words
+          do shell script command with prompt "goneclean moves \(Words.count(errand.moves.count)) that an administrator installed." with administrator privileges
+        end run
+        """
+      answer = Tool.run("/usr/bin/osascript", ["-e", script, program] + words, patience: nil)
+    } else {
+      answer = Tool.run("/usr/bin/sudo", ["--", program] + words, patience: nil, isShared: true)
+    }
+    guard answer?.status == 0 else { throw Refusal.noAdministrator }
+  }
+
+  /// The first word of the command that the administrator runs.
+  package static let word = "as-administrator"
+
+  /// What runs as root. It believes nothing of what it is given.
+  package static func carryOut(_ text: String) throws {
+    guard getuid() == 0, let data = Data(base64Encoded: text) else { throw Refusal.noAdministrator }
+    let errand = try JSONDecoder().decode(Errand.self, from: data)
+    try errand.check(.real(home: errand.home))
+    try errand.carryOut(
+      end: { label in
+        let service = "system/\(label)"
+        guard Tool.run("/bin/launchctl", ["print", service], patience: patience)?.status == 0 else {
+          return false
+        }
+        return Tool.run("/bin/launchctl", ["bootout", service], patience: patience)?.status == 0
+      },
+      start: { path in
+        _ = Tool.run("/bin/launchctl", ["bootstrap", "system", path], patience: patience)
+      })
+  }
+
   /// Asks the programs in an application to quit, as the menu does, and says whether all of them did.
   package func quit(_ path: String, within limit: Duration) async -> Bool {
     let running = programs(inside: path).filter { !$0.isOfMacOS }

@@ -49,8 +49,9 @@ package struct SystemFacts: Sendable {
   /// Whether the protected folders can be read. Finding out by reading one would make macOS ask.
   package func hasFullAccess() -> Bool {
     guard layout.isReal else { return true }
-    return
-      (try? Folder("\(layout.home)/Library/Application Support/com.apple.TCC").names()) != nil
+    return ["Library/Application Support/com.apple.TCC", ".Trash"].contains {
+      (try? Folder("\(layout.home)/\($0)").names()) != nil
+    }
   }
 }
 
@@ -62,18 +63,24 @@ package enum Tool {
   }
 
   /// Nothing when it cannot be started or takes too long.
-  package static func run(_ path: String, _ arguments: [String], patience: TimeInterval) -> Answer?
-  {
+  /// Without patience it waits for a person. A shared one has the terminal of this program.
+  package static func run(
+    _ path: String, _ arguments: [String], patience: TimeInterval?, isShared: Bool = false
+  ) -> Answer? {
     let process = Process()
     process.executableURL = URL(filePath: path)
     process.arguments = arguments
-    process.standardInput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
+    if !isShared {
+      process.standardInput = FileHandle.nullDevice
+      process.standardError = FileHandle.nullDevice
+    }
     let pipe = Pipe()
     process.standardOutput = pipe
     do { try process.run() } catch { return nil }
     let limit = DispatchWorkItem { process.terminate() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: limit)
+    if let patience {
+      DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: limit)
+    }
     let output = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
     process.waitUntilExit()
     limit.cancel()

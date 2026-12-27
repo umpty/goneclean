@@ -9,7 +9,8 @@ package struct Item: Sendable {
     case syncs
     case ofApple
     case link
-    case administrator
+    /// Only a program with Full Disk Access may move the container of another one.
+    case access
   }
 
   package enum Standing: Equatable, Sendable {
@@ -29,11 +30,14 @@ package struct Item: Sendable {
   package let evidence: String
   /// Whether somebody may have made documents in it, so that it only goes when he says so.
   package let hasDocuments: Bool
+  /// Whether it only moves with the password of an administrator.
+  package let needsAdministrator: Bool
 
   package init(
     path: String, kind: Kind, identity: FileIdentity, standing: Standing, evidence: String,
-    hasDocuments: Bool = false
+    hasDocuments: Bool = false, needsAdministrator: Bool = false
   ) {
+    self.needsAdministrator = needsAdministrator
     self.hasDocuments = hasDocuments
     self.path = path
     self.kind = kind
@@ -106,18 +110,20 @@ package struct Finder: Sendable {
 
     let parent = (application.path as NSString).deletingLastPathComponent
     let last = (application.path as NSString).lastPathComponent
-    let identity = try? Folder(parent).identity(of: last)
-    if let identity {
+    let holder = try? Folder(parent)
+    let identity = try? holder?.identity(of: last)
+    if let holder, let identity {
       items.append(
         Item(
           path: application.path, kind: .application, identity: identity,
           standing: identity.kind == .folder ? .chosen : .kept(.link),
-          evidence: application.identifier?.text ?? "its path"))
+          evidence: application.identifier?.text ?? "its path",
+          needsAdministrator: Self.isClosed(last, in: holder, identity)))
     }
 
     let names = Set([application.name.lowercased()])
-    for (library, places, isOfEverybody) in [
-      ("\(layout.home)/Library", Place.ofUser, false), (layout.library, Place.ofEverybody, true),
+    for (library, places) in [
+      ("\(layout.home)/Library", Place.ofUser), (layout.library, Place.ofEverybody),
     ] {
       for place in places {
         let path = "\(library)/\(place.folder)"
@@ -157,14 +163,15 @@ package struct Finder: Sendable {
             continue
           }
           var standing = standing(
-            match, evidence, place.kind, identity, application, isOfEverybody: isOfEverybody)
+            match, evidence, place.kind, identity, application)
           let hasDocuments =
             place.kind == .container && readsContainers && Container.hasDocuments(entry, in: folder)
           if hasDocuments, standing == .chosen { standing = .offered }
           items.append(
             Item(
               path: "\(path)/\(entry)", kind: place.kind, identity: identity, standing: standing,
-              evidence: evidence, hasDocuments: hasDocuments))
+              evidence: evidence, hasDocuments: hasDocuments,
+              needsAdministrator: Self.isClosed(entry, in: folder, identity)))
         }
       }
     }
@@ -204,9 +211,13 @@ package struct Finder: Sendable {
     return nil
   }
 
+  static func isClosed(_ name: String, in folder: Folder, _ identity: FileIdentity) -> Bool {
+    !folder.mayChange() || Move.isClosed(name, in: folder, identity)
+  }
+
   private func standing(
     _ match: Match, _ evidence: String, _ kind: Kind, _ identity: FileIdentity,
-    _ application: Application, isOfEverybody: Bool
+    _ application: Application
   ) -> Item.Standing {
     if identity.kind == .link { return .kept(.link) }
     if case .shared(let names) = match { return .kept(.shared(names)) }
@@ -220,7 +231,7 @@ package struct Finder: Sendable {
     if application.syncs, [.data, .container, .sharedContainer].contains(kind) {
       return .kept(.syncs)
     }
-    if isOfEverybody { return .kept(.administrator) }
+    if !readsContainers, [.container, .sharedContainer].contains(kind) { return .kept(.access) }
     if case .below = match { return .offered }
     return .chosen
   }

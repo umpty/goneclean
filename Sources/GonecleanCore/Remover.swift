@@ -82,17 +82,11 @@ package struct Remover: Sendable {
   private func checkRights(_ confirmed: [Item]) throws(Refusal) {
     do throws(FileProblem) {
       let disk = try Folder("\(layout.home)/Library").identity().device
-      for item in confirmed {
-        guard item.identity.device == disk else { throw FileProblem(path: item.path, code: EXDEV) }
-        let parent = try Folder(Self.split(item.path).parent)
-        // A folder that goes to another one has to be changed itself, because it knows where it is.
-        var isOpen = item.identity.kind != .folder || item.identity.owner == getuid()
-        if !isOpen { isOpen = try Folder(item.path).mayChange() }
-        guard parent.mayChange(), isOpen else { throw FileProblem(path: item.path, code: EACCES) }
+      if let other = confirmed.first(where: { $0.identity.device != disk }) {
+        throw FileProblem(path: other.path, code: EXDEV)
       }
     } catch {
       if error.code == EXDEV { throw .otherDisk(error.path) }
-      if error.code == EACCES { throw .needsAdministrator(error.path) }
       throw .failed(error.description)
     }
   }
@@ -133,20 +127,27 @@ package struct Remover: Sendable {
         let entry = removal.entries[index]
         if entry.kind == .agent, let label = label(of: entry), surroundings.end(job: label) {
           removal.entries[index].job = label
-          try remember(removal)
         }
-        try move(entry, into: stage)
       }
-      try stage.write(try removal.data(), as: Self.record)
-      removal.folder = try surroundings.trash(stage.path)
-      removal.state = .removed
       try remember(removal)
+      try carry(removal.entries.map { $0.leaving(to: stage.path) }, removal)
+      do {
+        try stage.write(try removal.data(), as: Self.record)
+        removal.folder = try surroundings.trash(stage.path)
+        removal.state = .removed
+        try remember(removal)
+      } catch {
+        let back = removal.entries.reversed().map { $0.leaving(to: removal.folder).reversed }
+        do { try carry(back, removal) } catch let second {
+          throw Refusal.stuck("\(error), \(second)", id)
+        }
+        throw error
+      }
     } catch {
-      let text = "\(error)"
-      do { try moveBack(removal, from: removal.folder) } catch { throw .stuck(text, id) }
+      if let refusal = error as? Refusal, case .stuck = refusal { throw refusal }
       settle(removal)
       forget(removal)
-      throw error as? Refusal ?? .failed(text)
+      throw error as? Refusal ?? .failed("\(error)")
     }
     clear("\(layout.home)/\(own)/removing/\(id.uuidString)")
     if removal.entries.contains(where: { $0.kind == .settings }) { surroundings.forgetSettings() }
@@ -179,16 +180,35 @@ package struct Remover: Sendable {
     return (try? Folder(parent).read(name, limit: 1 << 20)).flatMap(Job.init)?.label
   }
 
-  /// Moves one thing, and looks afterwards whether it was the one that was meant.
-  private func move(_ entry: Removal.Entry, into stage: Folder) throws {
-    let (parent, name) = Self.split(entry.path)
-    let from = try Folder(parent)
-    let to = try stage.making(String(parent.dropFirst()))
-    guard try from.identity(of: name) == entry.identity else { throw Refusal.changed(entry.path) }
-    try from.move(name, to: to, as: name)
-    guard try to.identity(of: name) == entry.identity else {
-      try to.move(name, to: from, as: name)
-      throw Refusal.changed(entry.path)
+  /// Renames all of these or none. What needs an administrator comes last: when nobody gives the password, only
+  /// things that need none have to go back.
+  private func carry(_ moves: [Move], _ removal: Removal) throws {
+    var done: [Move] = []
+    do {
+      let closed = moves.filter(\.needsAdministrator)
+      for move in moves where !closed.contains(move) {
+        try move.perform()
+        done.append(move)
+      }
+      guard !closed.isEmpty else { return }
+      // What the administrator would make here would belong to him, and could not be read or cleared later.
+      for move in closed where move.to.hasPrefix("\(layout.home)/\(own)/") {
+        _ = try Folder(layout.home).making(
+          String(Move.split(move.to).parent.dropFirst(layout.home.count + 1)))
+      }
+      try surroundings.moveAsAdministrator(Errand(home: layout.home, moves: closed))
+      // What somebody else says that he did is not believed.
+      for move in closed {
+        let (parent, name) = Move.split(move.to)
+        guard try Folder(parent).identity(of: name) == move.identity else {
+          throw Refusal.changed(move.from)
+        }
+      }
+    } catch {
+      do { for move in done.reversed() { try move.reversed.perform() } } catch let second {
+        throw Refusal.stuck("\(error), \(second)", removal.id)
+      }
+      throw error
     }
   }
 
@@ -200,8 +220,9 @@ package struct Remover: Sendable {
     guard removal.state != .putBack else { throw .alreadyBack }
     let folder = try locate(removal)
     var occupied: [String] = []
+    var coming: [Move] = []
     for entry in removal.entries {
-      guard Self.isWhole(entry.path) else { throw .notInList(entry.path) }
+      guard Errand.isWhole(entry.path) else { throw .notInList(entry.path) }
       let (parent, name) = Self.split(entry.path)
       let there: FileIdentity?
       do throws(FileProblem) { there = try Folder(parent).identity(of: name) } catch {
@@ -217,21 +238,14 @@ package struct Remover: Sendable {
       if there == entry.identity { continue }
       guard kept == entry.identity else { throw .gone(folder + entry.path) }
       if there != nil { occupied.append(entry.path) }
+      coming.append(entry.leaving(to: folder).reversed)
     }
     guard occupied.isEmpty else { throw .occupied(occupied) }
 
-    var moved: [Removal.Entry] = []
     do {
-      for entry in removal.entries.reversed() where try moveBack(entry, from: folder) {
-        moved.append(entry)
-      }
+      try carry(coming.reversed(), removal)
     } catch {
-      let text = "\(error)"
-      do {
-        let stage = try Folder(folder)
-        for entry in moved { try move(entry, into: stage) }
-      } catch { throw .stuck(text, removal.id) }
-      throw .failed(text)
+      throw error as? Refusal ?? .failed("\(error)")
     }
     settle(removal)
     var done = removal
@@ -262,33 +276,6 @@ package struct Remover: Sendable {
     }
     if let refused { throw .failed(refused.description) }
     throw .gone(removal.folder)
-  }
-
-  /// Says whether there was something to move.
-  private func moveBack(_ entry: Removal.Entry, from folder: String) throws -> Bool {
-    let (parent, name) = Self.split(entry.path)
-    let from: Folder
-    do throws(FileProblem) {
-      from = try Folder(folder + parent)
-      _ = try from.identity(of: name)
-    } catch {
-      if error.isMissing { return false }
-      throw error
-    }
-    let to: Folder
-    do throws(FileProblem) { to = try Folder(parent) } catch {
-      guard error.isMissing else { throw error }
-      to = try Folder("/").making(String(parent.dropFirst()))
-    }
-    guard try from.identity(of: name) == entry.identity else {
-      throw Refusal.changed(folder + entry.path)
-    }
-    try from.move(name, to: to, as: name)
-    return true
-  }
-
-  private func moveBack(_ removal: Removal, from folder: String) throws {
-    for entry in removal.entries.reversed() { _ = try moveBack(entry, from: folder) }
   }
 
   /// What macOS has to know after things are back.
@@ -357,13 +344,6 @@ package struct Remover: Sendable {
   private func exists(_ path: String) -> Bool {
     let (parent, name) = Self.split(path)
     return (try? Folder(parent).identity(of: name)) != nil
-  }
-
-  private static func isWhole(_ path: String) -> Bool {
-    path.hasPrefix("/")
-      && path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-        .allSatisfy { Folder.isName(String($0)) }
-      && path.dropFirst().contains("/")
   }
 
   private static func split(_ path: String) -> (parent: String, name: String) {

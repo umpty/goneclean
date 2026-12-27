@@ -23,6 +23,11 @@ package struct Removal: Codable, Sendable, Identifiable {
       self.identity = identity
       self.job = job
     }
+
+    /// The way into a folder, under the whole old path.
+    func leaving(to folder: String) -> Move {
+      Move(from: path, to: folder + path, identity: identity)
+    }
   }
 
   package static let format = 1
@@ -98,6 +103,8 @@ package protocol Surroundings: Sendable {
   /// Tells macOS that settings on the disk are not the ones that it remembers.
   func forgetSettings()
   func register(_ application: String)
+  /// Asks for the password of an administrator, for exactly these moves.
+  func moveAsAdministrator(_ errand: Errand) throws
 }
 
 /// Why nothing was removed or put back.
@@ -107,7 +114,7 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
   case notInList(String)
   case changed(String)
   case otherDisk(String)
-  case needsAdministrator(String)
+  case noAdministrator
   case nothingChosen
   case failed(String)
   /// It failed, and not everything could be moved back. The removal is remembered and can be put back later.
@@ -128,7 +135,7 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
     case .changed(let path):
       "\(Words.plain(path)) changed since the list was made. Nothing was changed"
     case .otherDisk(let path): "\(Words.plain(path)) is on another disk"
-    case .needsAdministrator(let path): "\(Words.plain(path)) belongs to an administrator"
+    case .noAdministrator: "no administrator allowed it. Nothing was changed"
     case .nothingChosen: "nothing is chosen"
     case .failed(let text): "\(Words.plain(text)). Nothing was changed"
     case .stuck(let text, let id):

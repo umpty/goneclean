@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import GonecleanCore
+import GonecleanSystem
 
 @main
 struct Program: AsyncParsableCommand {
@@ -27,6 +28,10 @@ struct Program: AsyncParsableCommand {
 
   static func main() async {
     do {
+      let words = CommandLine.arguments.dropFirst()
+      if words.first == SystemSurroundings.word, words.count == 2 {
+        return try SystemSurroundings.carryOut(words.last ?? "")
+      }
       if isOpened { return ApplicationDelegate.start(try Scene.layout()) }
       var command = try parseAsRoot()
       if var command = command as? any AsyncParsableCommand {

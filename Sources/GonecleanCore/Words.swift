@@ -69,6 +69,7 @@ package enum Words {
   }
 
   package static let documents = "has documents in it"
+  package static let password = "needs an administrator"
 
   package static func names(_ names: [String]) -> String {
     names.count > 3
@@ -82,7 +83,7 @@ package enum Words {
     case .syncs: "syncs with iCloud"
     case .ofApple: "used by macOS"
     case .link: "is a link"
-    case .administrator: "needs an administrator"
+    case .access: "needs Full Disk Access"
     }
   }
 

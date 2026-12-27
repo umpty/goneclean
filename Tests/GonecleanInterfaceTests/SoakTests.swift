@@ -6,7 +6,8 @@ import Testing
 
 /// `GONECLEAN_SOAK` is the number of minutes. The window is used all the time on a Mac in a folder, and never shown.
 struct SoakTests {
-  private nonisolated static let minutes = Double(ProcessInfo.processInfo.environment["GONECLEAN_SOAK"] ?? "")
+  private nonisolated static let minutes = Double(
+    ProcessInfo.processInfo.environment["GONECLEAN_SOAK"] ?? "")
 
   private func write(_ path: String, _ data: Data) throws {
     let file = URL(filePath: path)

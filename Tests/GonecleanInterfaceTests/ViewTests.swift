@@ -70,7 +70,9 @@ struct ViewTests {
         item(
           "\(library)/Group Containers/TEAM123456.org.example.shared", .sharedContainer,
           .kept(.shared(["Ledger"]))),
-        item("/Library/LaunchDaemons/org.example.draftboard.plist", .daemon, .kept(.administrator)),
+        Item(
+          path: "/Library/LaunchDaemons/org.example.draftboard.plist", kind: .daemon,
+          identity: identity, standing: .chosen, evidence: "x", needsAdministrator: true),
       ],
       sameName: ["\(library)/Application Support/Draftboard"],
       unseen: [FileProblem(path: "\(library)/Cookies", code: EPERM)], obstacle: nil)

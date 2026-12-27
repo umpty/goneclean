@@ -113,7 +113,8 @@ package struct LeftoverFinder: Sendable {
           let isStore = [.data, .container, .sharedContainer].contains(candidate.kind)
           return Item(
             path: candidate.path, kind: candidate.kind, identity: candidate.identity,
-            standing: syncs && isStore ? .kept(.syncs) : .offered,
+            standing: syncs && isStore
+              ? .kept(.syncs) : isClosed(candidate.kind) ? .kept(.access) : .offered,
             evidence: candidate.identifier.text, hasDocuments: candidate.hasDocuments)
         },
         ofSameMaker: identifier.maker.map { maker in
@@ -122,6 +123,10 @@ package struct LeftoverFinder: Sendable {
         } ?? [])
     }
     return Result(leftovers: leftovers.sorted { $0.id < $1.id }, unseen: unseen)
+  }
+
+  private func isClosed(_ kind: Kind) -> Bool {
+    !readsContainers && [.container, .sharedContainer].contains(kind)
   }
 
   private func identifier(of name: String, in place: Place, _ folder: Folder) -> Identifier? {
