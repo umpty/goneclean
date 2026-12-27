@@ -63,6 +63,16 @@ package struct SystemDesk: Desk {
     return try remover.remove(await find(now, in: inventory), confirmed: confirmed)
   }
 
+  @concurrent package func leftovers(in inventory: Inventory) async -> [Leftover] {
+    LeftoverFinder(layout: layout, inventory: inventory, isKnown: facts.knows).find().leftovers
+  }
+
+  @concurrent package func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal {
+    let now = await leftovers(in: await inventory()).first { $0.id == leftover.id }
+    guard let now else { throw Refusal.changed(leftover.name) }
+    return try remover.remove(now, confirmed: confirmed)
+  }
+
   @concurrent package func removals() async -> [(removal: Removal, isThere: Bool)] {
     let remover = remover
     return remover.removals().all.map {

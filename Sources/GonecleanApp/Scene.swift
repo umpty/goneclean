@@ -53,4 +53,8 @@ struct Scene {
           + paths.map { "  \(Words.plain($0))" }.joined(separator: "\n"))
     }
   }
+
+  func leftovers() -> LeftoverFinder.Result {
+    LeftoverFinder(layout: layout, inventory: inventory, isKnown: facts.knows).find()
+  }
 }

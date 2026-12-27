@@ -16,7 +16,7 @@ struct Program: AsyncParsableCommand {
       Exit codes: 0 success, 1 failure, 2 wrong usage.
       """,
     version: "0.1.0",
-    subcommands: [List.self, Show.self, Remove.self, PutBack.self, History.self]
+    subcommands: [List.self, Show.self, Remove.self, PutBack.self, History.self, Leftovers.self]
   )
 
   /// Opened by the Finder it is the application, typed in a terminal the command.

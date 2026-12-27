@@ -204,4 +204,24 @@ struct CommandTests {
     #expect(try goneclean("put-back", "ab", root: root.path).status == 2)
     #expect(try goneclean("put-back", "abcdef", root: root.path).status == 1)
   }
+
+  @Test func removesWhatIsLeftBehind() throws {
+    let root = try Root()
+    try root.write("home/Library/Caches/org.gone.app/data", "old")
+    let before = try files(root)
+    let list = try goneclean("leftovers", root: root.path)
+    #expect(list.output == "org.gone.app\n  ~/Library/Caches/org.gone.app\n")
+    #expect(try goneclean("leftovers", "--json", root: root.path).output.contains("\"identifier\""))
+    #expect(try goneclean("leftovers", "--remove", "org.gone.app", root: root.path).status == 2)
+    #expect(
+      try goneclean("leftovers", "--remove", "org.gone", "--yes", root: root.path).status == 1)
+    #expect(
+      try goneclean("leftovers", "--remove", "org.gone.app", "-n", root: root.path).status == 0)
+    #expect(try files(root) == before)
+    let done = try goneclean("leftovers", "--remove", "org.gone.app", "--yes", root: root.path)
+    #expect(done.status == 0 && done.output.contains("Moved 1 thing"))
+    #expect(try goneclean("leftovers", root: root.path).output.isEmpty)
+    #expect(try goneclean("put-back", root: root.path).status == 0)
+    #expect(try files(root).filter { !$0.key.hasPrefix("home/.Trash") } == before)
+  }
 }

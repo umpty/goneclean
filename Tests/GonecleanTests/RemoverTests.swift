@@ -133,6 +133,34 @@ struct RemoverTests {
     #expect(remover.removals().all.isEmpty)
   }
 
+  @Test func refusesANewFolderAtTheOldPlace() async throws {
+    let stage = try writer()
+    let shown = try await stage.find("Writer")
+    let cache = "\(stage.root)/\(library)/Caches/org.example.writer"
+    try FileManager.default.moveItem(atPath: cache, toPath: "\(stage.root)/away")
+    try stage.file("\(library)/Caches/org.example.writer/new")
+    let fresh = try await stage.find("Writer")
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.changed(cache)) { try remover.check(fresh, chosen(shown)) }
+  }
+
+  @Test(arguments: [
+    ("System/Applications/Chess.app", "com.apple.Chess", Finding.Obstacle.ofMacOS),
+    ("Applications/goneclean.app", "io.github.umpty.goneclean", .itself),
+  ])
+  func neverRemovesMacOSOrItself(_ path: String, _ identifier: String, _ obstacle: Finding.Obstacle)
+    async throws
+  {
+    let stage = try Stage()
+    try stage.bundle(path, identifier)
+    let finding = try await stage.find(identifier)
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.obstacle(obstacle)) {
+      try remover.remove(finding, confirmed: finding.items)
+    }
+    #expect(FileManager.default.fileExists(atPath: "\(stage.root)/\(path)"))
+  }
+
   @Test func followsNoFolderThatBecameALink() async throws {
     let stage = try writer()
     try stage.file("home/Documents/org.example.writer/letter")

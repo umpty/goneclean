@@ -26,21 +26,60 @@ package struct Remover: Sendable {
   /// change in between is noticed before anything is moved.
   package func remove(_ finding: Finding, confirmed: [Item]) throws(Refusal) -> Removal {
     try check(finding, confirmed)
-    return try carryOut(finding, confirmed)
+    return try carryOut(Subject(finding.application), confirmed)
+  }
+
+  /// The same for what an application left behind that is gone already.
+  package func remove(_ leftover: Leftover, confirmed: [Item]) throws(Refusal) -> Removal {
+    try check(leftover, confirmed)
+    return try carryOut(
+      Subject(name: leftover.name, identifier: leftover.identifier.text, version: nil), confirmed)
+  }
+
+  /// What the removal is remembered as.
+  private struct Subject {
+    let name: String
+    let identifier: String?
+    let version: String?
+
+    init(name: String, identifier: String?, version: String?) {
+      self.name = name
+      self.identifier = identifier
+      self.version = version
+    }
+
+    init(_ application: Application) {
+      self.init(
+        name: application.name, identifier: application.identifier?.text,
+        version: application.version)
+    }
   }
 
   /// Everything that can be known before the first change. A dry run asks the same.
   package func check(_ finding: Finding, _ confirmed: [Item]) throws(Refusal) {
     if let obstacle = finding.obstacle { throw .obstacle(obstacle) }
+    try compare(confirmed, with: finding.items)
+    try checkRunning(finding.application.path)
+    try checkRights(confirmed)
+  }
+
+  package func check(_ leftover: Leftover, _ confirmed: [Item]) throws(Refusal) {
+    try compare(confirmed, with: leftover.items)
+    try checkRights(confirmed)
+  }
+
+  private func compare(_ confirmed: [Item], with items: [Item]) throws(Refusal) {
     guard !confirmed.isEmpty else { throw .nothingChosen }
     let fresh = Dictionary(
-      finding.items.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+      items.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
     for item in confirmed {
       guard let now = fresh[item.path] else { throw .changed(item.path) }
       if case .kept = now.standing { throw .notInList(item.path) }
       guard now.identity == item.identity else { throw .changed(item.path) }
     }
-    try checkRunning(finding.application.path)
+  }
+
+  private func checkRights(_ confirmed: [Item]) throws(Refusal) {
     do throws(FileProblem) {
       let disk = try Folder("\(layout.home)/Library").identity().device
       for item in confirmed {
@@ -58,14 +97,14 @@ package struct Remover: Sendable {
     }
   }
 
-  private func carryOut(_ finding: Finding, _ confirmed: [Item]) throws(Refusal) -> Removal {
+  private func carryOut(_ subject: Subject, _ confirmed: [Item]) throws(Refusal) -> Removal {
     let home: Folder
     let stage: Folder
     let id = UUID()
     do throws(FileProblem) {
       home = try Folder(layout.home)
       stage = try home.making(
-        "\(own)/removing/\(id.uuidString)/\(folderName(finding.application.name))")
+        "\(own)/removing/\(id.uuidString)/\(folderName(subject.name))")
     } catch {
       throw .failed(error.description)
     }
@@ -76,8 +115,8 @@ package struct Remover: Sendable {
     var removal: Removal
     do {
       removal = Removal(
-        format: Removal.format, id: id, date: now(), name: finding.application.name,
-        identifier: finding.application.identifier?.text, version: finding.application.version,
+        format: Removal.format, id: id, date: now(), name: subject.name,
+        identifier: subject.identifier, version: subject.version,
         state: .moving,
         entries: ordered.map {
           .init(path: $0.path, kind: $0.kind, identity: $0.identity, job: nil)

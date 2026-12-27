@@ -1,3 +1,4 @@
+import AppKit
 import CoreServices
 package import Foundation
 package import GonecleanCore
@@ -20,6 +21,23 @@ package struct SystemFacts: Sendable {
     guard let answer, answer.status == 0 else { return [] }
     return answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
       .filter { path in !path.dropLast(4).contains(".app/") }
+  }
+
+  /// Whether there is a program or a plug-in with an identifier somewhere, also on another disk that is connected.
+  package func knows(_ identifier: Identifier) -> Bool {
+    guard layout.isReal else { return false }
+    let trash = "\(layout.home)/.Trash/"
+    let places = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier.text)
+      .map { $0.path(percentEncoded: false) }
+    if places.contains(where: { !$0.hasPrefix(trash) }) { return true }
+    // An identifier has only letters, digits, dots and lines, so it cannot end the text early.
+    let answer = Tool.run(
+      "/usr/bin/mdfind", ["-0", "kMDItemCFBundleIdentifier == '\(identifier.text)'c"],
+      patience: Self.patience)
+    guard let answer, answer.status == 0 else { return false }
+    return answer.output.split(separator: 0).contains {
+      !String(decoding: $0, as: UTF8.self).hasPrefix(trash)
+    }
   }
 
   /// When an application was opened last, as far as Spotlight knows.

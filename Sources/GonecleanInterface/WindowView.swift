@@ -27,6 +27,7 @@ struct WindowView: View {
       .padding(.bottom, Theme.Space.small)
       switch model.page {
       case .applications: ApplicationList(model: model)
+      case .leftovers: LeftoverList(model: model)
       case .removed: RemovedList(model: model)
       }
     }
@@ -35,12 +36,18 @@ struct WindowView: View {
   @ViewBuilder private var detail: some View {
     switch model.page {
     case .applications:
-      if let detail = model.detail {
-        DetailView(model: model, detail: detail)
+      if let finding = model.finding {
+        DetailView(model: model, finding: finding)
       } else if model.selection != nil {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         Quiet(text: model.rows == nil ? "" : "No application selected")
+      }
+    case .leftovers:
+      if let leftover = model.leftover {
+        LeftoverView(model: model, leftover: leftover)
+      } else {
+        Quiet(text: model.leftovers == nil ? "" : "Nothing selected")
       }
     case .removed:
       if let gone = model.removal {
@@ -135,6 +142,38 @@ private struct SearchField: NSViewRepresentable {
 
     func controlTextDidChange(_ notification: Notification) {
       if let field = notification.object as? NSSearchField { text.wrappedValue = field.stringValue }
+    }
+  }
+}
+
+private struct LeftoverList: View {
+  @Bindable var model: Model
+
+  var body: some View {
+    if let leftovers = model.leftovers {
+      if leftovers.isEmpty {
+        Quiet(text: "Nothing left behind")
+      } else {
+        List(leftovers, selection: $model.chosenLeftover) { leftover in
+          HStack(spacing: Theme.Space.small) {
+            VStack(alignment: .leading, spacing: 0) {
+              Text(leftover.name).lineLimit(1).truncationMode(.middle)
+              if let note = leftover.makerNote {
+                Text(Words.plain(note)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+              }
+            }
+            Spacer(minLength: Theme.Space.small)
+            Text(Words.count(leftover.items.count)).monospacedDigit().foregroundStyle(.secondary)
+          }
+          .frame(height: Theme.Size.row)
+          .help(leftover.name)
+          .accessibilityElement(children: .combine)
+        }
+        .listStyle(.sidebar)
+        .disabled(model.isBusy)
+      }
+    } else {
+      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 }

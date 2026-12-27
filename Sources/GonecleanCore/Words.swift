@@ -33,6 +33,11 @@ package enum Words {
     return "\(tenths / 10).\(tenths % 10) \(units[unit])"
   }
 
+  /// A path as people write it.
+  package static func place(_ path: String, home: String) -> String {
+    plain(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
+  }
+
   /// A plus means that something in it could not be read.
   package static func size(_ measure: Measure) -> String {
     if measure.unread == 0 { return size(measure.bytes) }
@@ -63,12 +68,15 @@ package enum Words {
     }
   }
 
+  package static func names(_ names: [String]) -> String {
+    names.count > 3
+      ? "\(names.prefix(2).joined(separator: ", ")) and \(names.count - 2) more"
+      : names.joined(separator: ", ")
+  }
+
   package static func reason(_ reason: Item.Reason) -> String {
     switch reason {
-    case .shared(let names):
-      names.count > 3
-        ? "used by \(names.prefix(2).joined(separator: ", ")) and \(names.count - 2) more"
-        : "used by \(names.joined(separator: ", "))"
+    case .shared(let names): "used by \(self.names(names))"
     case .syncs: "syncs with iCloud"
     case .ofApple: "used by macOS"
     case .link: "is a link"

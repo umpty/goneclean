@@ -8,6 +8,7 @@ import Observation
 package final class Model {
   package enum Page: String, CaseIterable, Identifiable {
     case applications = "Applications"
+    case leftovers = "Leftovers"
     case removed = "Removed"
     package var id: String { rawValue }
   }
@@ -26,17 +27,18 @@ package final class Model {
     package var id: String { application.path }
   }
 
-  package struct Detail {
-    package let finding: Finding
+  /// Things with a check box, and the sizes of them as far as they are known.
+  package struct Choice {
+    package let items: [Item]
     package var isChosen: Set<String>
     package var sizes: [String: Measure] = [:]
 
-    init(_ finding: Finding) {
-      self.finding = finding
-      isChosen = Set(finding.items.filter { $0.standing == .chosen }.map(\.path))
+    init(_ items: [Item], chosen standing: Item.Standing) {
+      self.items = items
+      isChosen = Set(items.filter { $0.standing == standing }.map(\.path))
     }
 
-    package var confirmed: [Item] { finding.items.filter { isChosen.contains($0.path) } }
+    package var confirmed: [Item] { items.filter { isChosen.contains($0.path) } }
 
     /// The space of what is chosen, once all of it is known.
     package var size: Measure? {
@@ -51,17 +53,22 @@ package final class Model {
     package var id: UUID { removal.id }
   }
 
-  package var page = Page.applications { didSet { problem = nil } }
+  package var page = Page.applications { didSet { if page != oldValue { open() } } }
   package var order = Order.name
   package var search = ""
   package var selection: String? {
     didSet { if selection != oldValue { open() } }
   }
+  package var chosenLeftover: String? {
+    didSet { if chosenLeftover != oldValue { open() } }
+  }
   package var chosenRemoval: UUID? { didSet { problem = nil } }
 
   package private(set) var rows: [Row]?
   package private(set) var gone: [Gone] = []
-  package private(set) var detail: Detail?
+  package private(set) var finding: Finding?
+  package private(set) var leftovers: [Leftover]?
+  package private(set) var choice: Choice?
   package private(set) var hasFullAccess = true
   /// What is happening now, such as `Moving to the Trash`.
   package private(set) var work: String?
@@ -94,9 +101,12 @@ package final class Model {
   package var isBusy: Bool { work != nil }
 
   package var canRemove: Bool {
-    page == .applications && !isBusy && detail?.finding.obstacle == nil
-      && detail?.confirmed.isEmpty == false
+    !isBusy && choice?.confirmed.isEmpty == false
+      && (page == .applications && finding != nil && finding?.obstacle == nil
+        || page == .leftovers && leftover != nil)
   }
+
+  package var leftover: Leftover? { leftovers?.first { $0.id == chosenLeftover } }
 
   package var removal: Gone? { gone.first { $0.id == chosenRemoval } }
 
@@ -122,6 +132,9 @@ package final class Model {
     await refreshRemovals()
     if let selection, !fresh.contains(where: { $0.id == selection }) { self.selection = nil }
     open()
+    leftovers = await desk.leftovers(in: inventory)
+    if let chosenLeftover, leftover?.id != chosenLeftover { self.chosenLeftover = nil }
+    if page == .leftovers { open() }
     measureAll()
   }
 
@@ -134,24 +147,41 @@ package final class Model {
     }
   }
 
+  /// Reads what is selected on this page.
   private func open() {
     opening?.cancel()
     problem = nil
     canQuit = false
-    guard let inventory, let row = rows?.first(where: { $0.id == selection }) else {
-      detail = nil
-      return
-    }
-    if detail?.finding.application.path != selection { detail = nil }
-    opening = Task { [desk] in
-      let finding = await desk.find(row.application, in: inventory)
-      if Task.isCancelled { return }
-      detail = Detail(finding)
-      for item in finding.items {
-        let measure = await size(of: item)
-        if Task.isCancelled { return }
-        detail?.sizes[item.path] = measure
+    switch page {
+    case .removed: return
+    case .leftovers:
+      choice = leftover.map { Choice($0.items, chosen: .offered) }
+      opening = Task { await measureChoice() }
+    case .applications:
+      guard let inventory, let row = rows?.first(where: { $0.id == selection }) else {
+        finding = nil
+        choice = nil
+        return
       }
+      if finding?.application.path != selection {
+        finding = nil
+        choice = nil
+      }
+      opening = Task { [desk] in
+        let found = await desk.find(row.application, in: inventory)
+        if Task.isCancelled { return }
+        finding = found
+        choice = Choice(found.items, chosen: .chosen)
+        await measureChoice()
+      }
+    }
+  }
+
+  private func measureChoice() async {
+    for item in choice?.items ?? [] {
+      let measure = await size(of: item)
+      if Task.isCancelled { return }
+      choice?.sizes[item.path] = measure
     }
   }
 
@@ -185,27 +215,33 @@ package final class Model {
 
   // MARK: Choosing
 
-  package func isChosen(_ item: Item) -> Bool { detail?.isChosen.contains(item.path) == true }
+  package func isChosen(_ item: Item) -> Bool { choice?.isChosen.contains(item.path) == true }
 
   package func choose(_ item: Item, _ isOn: Bool) {
     guard !isBusy else { return }
     if case .kept = item.standing { return }
-    if isOn { detail?.isChosen.insert(item.path) } else { detail?.isChosen.remove(item.path) }
+    if isOn { choice?.isChosen.insert(item.path) } else { choice?.isChosen.remove(item.path) }
   }
 
   // MARK: Doing
 
   package func remove() async {
-    guard canRemove, let detail else { return }
-    let application = detail.finding.application
+    guard canRemove, let confirmed = choice?.confirmed else { return }
     measuring?.cancel()
     work = "Moving to the Trash"
     problem = nil
     canQuit = false
     do {
-      let removal = try await desk.remove(application, confirmed: detail.confirmed)
+      let removal: Removal
+      if page == .leftovers, let leftover {
+        removal = try await desk.remove(leftover, confirmed: confirmed)
+      } else if let finding {
+        removal = try await desk.remove(finding.application, confirmed: confirmed)
+      } else {
+        work = nil
+        return
+      }
       work = nil
-      selection = nil
       await refresh()
       page = .removed
       chosenRemoval = removal.id
@@ -217,7 +253,7 @@ package final class Model {
   }
 
   package func quit() async {
-    guard let application = detail?.finding.application, !isBusy else { return }
+    guard let application = finding?.application, !isBusy else { return }
     work = "Quitting"
     problem = nil
     canQuit = false
@@ -237,8 +273,13 @@ package final class Model {
       let done = try await desk.putBack(removal.removal)
       work = nil
       await refresh()
-      page = .applications
-      selection = done.entries.first { $0.kind == .application }?.path
+      if let path = done.entries.first(where: { $0.kind == .application })?.path {
+        page = .applications
+        selection = path
+      } else {
+        page = .leftovers
+        chosenLeftover = done.identifier
+      }
     } catch {
       work = nil
       await refreshRemovals()

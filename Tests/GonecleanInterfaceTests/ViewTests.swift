@@ -82,7 +82,7 @@ struct ViewTests {
     await main.model.refresh()
     if let name {
       main.model.selection = "/Applications/\(name).app"
-      try await wait { main.model.detail?.size != nil }
+      try await wait { main.model.choice?.size != nil }
     }
     return main
   }
@@ -112,11 +112,32 @@ struct ViewTests {
     try draw(main, "no-results")
     main.model.search = ""
     main.model.selection = "/Applications/Draftboard.app"
-    try await wait { main.model.detail?.size != nil }
+    try await wait { main.model.choice?.size != nil }
     try draw(main, "no-access")
     desk.refusal = .running(["Draftboard"])
     await main.model.remove()
     try draw(main, "running")
+  }
+
+  @Test func drawsWhatIsLeftBehind() async throws {
+    let desk = filled()
+    let library = "\(desk.home)/Library"
+    desk.left = try [
+      "org.gone.painter", "org.example.old", "com.long.maker.of.a.program.with.no.end",
+    ].map {
+      Leftover(
+        identifier: try #require(Identifier($0)),
+        items: [
+          item("\(library)/Preferences/\($0).plist", .settings, .offered),
+          item("\(library)/Caches/\($0)", .cache, .offered),
+          item("\(library)/Containers/\($0)", .container, .kept(.syncs)),
+        ], ofSameMaker: $0 == "org.example.old" ? ["Draftboard", "Ledger"] : [])
+    }
+    let main = try await opened(desk, nil)
+    main.model.page = .leftovers
+    main.model.chosenLeftover = "org.example.old"
+    try await wait { main.model.choice?.size != nil }
+    try draw(main, "leftovers")
   }
 
   @Test func drawsWhatWasRemoved() async throws {

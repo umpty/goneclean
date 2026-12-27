@@ -15,6 +15,8 @@ final class FakeDesk: Desk {
   var quits = true
   var gone: [(removal: Removal, isThere: Bool)] = []
   var asked: [[String]] = []
+  var measured: Set<String> = []
+  var left: [Leftover] = []
 
   nonisolated func isShown(_ application: Application) -> Bool {
     application.path.hasPrefix("/Applications/")
@@ -26,7 +28,10 @@ final class FakeDesk: Desk {
         application: application, items: [item(application.path, .application)], sameName: [],
         unseen: [], obstacle: nil)
   }
-  @MainActor func measure(_ path: String) async -> Measure { sizes[path] ?? Measure(bytes: 24_600) }
+  @MainActor func measure(_ path: String) async -> Measure {
+    measured.insert(path)
+    return sizes[path] ?? Measure(bytes: 24_600)
+  }
   @MainActor func lastUse(of path: String) async -> Date? {
     path.contains("Never") ? nil : Date(timeIntervalSince1970: 1_790_000_000)
   }
@@ -49,6 +54,16 @@ final class FakeDesk: Desk {
       version: application.version, state: .removed,
       entries: items.map { .init(path: $0.path, kind: $0.kind, identity: $0.identity, job: nil) },
       folder: "\(home)/.Trash/x", folderIdentity: identity)
+  }
+
+  @MainActor func leftovers(in inventory: Inventory) async -> [Leftover] { left }
+  @MainActor func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal {
+    if let refusal { throw refusal }
+    asked.append(confirmed.map(\.path))
+    left.removeAll { $0.id == leftover.id }
+    let removal = made(application(leftover.name, leftover.name), confirmed)
+    gone.insert((removal, true), at: 0)
+    return removal
   }
 
   @MainActor func removals() async -> [(removal: Removal, isThere: Bool)] { gone }

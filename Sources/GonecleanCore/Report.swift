@@ -68,7 +68,7 @@ package struct Report: Encodable, Sendable {
 
   package func text(home: String) -> String {
     func short(_ path: String) -> String {
-      Words.plain(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
+      Words.place(path, home: home)
     }
     func size(_ line: Line) -> String {
       Words.size(Measure(bytes: line.bytes, unread: line.unread))

@@ -14,6 +14,8 @@ nonisolated package protocol Desk: Sendable {
   func hasFullAccess() async -> Bool
   func quit(_ application: Application) async -> Bool
   func remove(_ application: Application, confirmed: [Item]) async throws -> Removal
+  func leftovers(in inventory: Inventory) async -> [Leftover]
+  func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal
   func removals() async -> [(removal: Removal, isThere: Bool)]
   func putBack(_ removal: Removal) async throws -> Removal
   @MainActor func icon(of path: String) -> NSImage

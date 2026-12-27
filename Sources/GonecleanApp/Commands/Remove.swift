@@ -56,12 +56,7 @@ struct Remove: AsyncParsableCommand {
       Output.diagnose("goneclean: nothing was changed")
       return
     }
-    if !yes {
-      Output.ask("\nMove \(Words.count(items.count)) to the Trash? [y/N] ")
-      guard let answer = readLine(), ["y", "yes"].contains(answer.lowercased()) else {
-        throw Failure(text: "nothing was changed")
-      }
-    }
+    if !yes { try Output.confirm("\nMove \(Words.count(items.count)) to the Trash? [y/N] ") }
     // Somebody may have thought about it for an hour.
     let now = try await Scene.read(isSilent: true)
     let fresh = now.finder.find(try now.application(finding.application.path))
