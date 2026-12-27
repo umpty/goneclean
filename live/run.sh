@@ -173,6 +173,20 @@ if command -v brew > /dev/null; then
   brew uninstall --quiet --cask keepingyouawake || fail "Homebrew cannot remove the cask anymore"
 fi
 
+dock() { defaults read com.apple.dock persistent-apps | grep -c com.apple.reminders; }
+widget() { pluginkit -m -i com.apple.reminders.WidgetExtension; }
+[ "$(dock)" = 1 ] || fail "Reminders is not in the Dock at the start"
+defaults read com.apple.dock persistent-apps | grep bundle-identifier > "$work/dock"
+goneclean hide Reminders || fail "hiding"
+[ "$(dock || true)" = 0 ] || fail "Reminders is still in the Dock"
+widget | grep -q '^ *-' || fail "the widget is still on"
+sleep 3
+[ "$(dock || true)" = 0 ] || fail "the Dock brought Reminders back"
+goneclean hide Reminders --undo || fail "bringing back"
+sleep 3
+defaults read com.apple.dock persistent-apps | grep bundle-identifier | diff "$work/dock" - || fail "the Dock is not the same"
+if widget | grep -q '^ *-'; then fail "the widget is still off"; fi
+
 # Made by somebody that Apple knows, which macOS protects more than the others.
 curl -fsSL -o "$work/real.zip" https://github.com/newmarcel/KeepingYouAwake/releases/download/1.6.8/KeepingYouAwake-1.6.8.zip
 ditto -x -k "$work/real.zip" /Applications

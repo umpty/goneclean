@@ -9,6 +9,7 @@ package final class Model {
   package enum Page: String, CaseIterable, Identifiable {
     case applications = "Applications"
     case leftovers = "Leftovers"
+    case builtIn = "macOS"
     case removed = "Removed"
     package var id: String { rawValue }
   }
@@ -62,6 +63,9 @@ package final class Model {
   package var chosenLeftover: String? {
     didSet { if chosenLeftover != oldValue { open() } }
   }
+  package var chosenBuiltIn: String? {
+    didSet { if chosenBuiltIn != oldValue { open() } }
+  }
   package var chosenRemoval: UUID? { didSet { problem = nil } }
 
   package private(set) var rows: [Row]?
@@ -69,6 +73,8 @@ package final class Model {
   package private(set) var finding: Finding?
   package private(set) var leftovers: [Leftover]?
   package private(set) var choice: Choice?
+  package private(set) var builtIn: [Application]?
+  package private(set) var presence: Presence?
   package private(set) var hasFullAccess = true
   /// What is happening now, such as `Moving to the Trash`.
   package private(set) var work: String?
@@ -108,6 +114,8 @@ package final class Model {
 
   package var leftover: Leftover? { leftovers?.first { $0.id == chosenLeftover } }
 
+  package var builtInApplication: Application? { builtIn?.first { $0.path == chosenBuiltIn } }
+
   package var removal: Gone? { gone.first { $0.id == chosenRemoval } }
 
   package var canPutBack: Bool { page == .removed && !isBusy && removal?.isThere == true }
@@ -129,6 +137,7 @@ package final class Model {
           size: old?.size))
     }
     rows = fresh
+    builtIn = inventory.applications.filter(desk.isBuiltIn)
     await refreshRemovals()
     if let selection, !fresh.contains(where: { $0.id == selection }) { self.selection = nil }
     open()
@@ -154,6 +163,13 @@ package final class Model {
     canQuit = false
     switch page {
     case .removed: return
+    case .builtIn:
+      presence = nil
+      guard let application = builtInApplication else { return }
+      opening = Task { [desk] in
+        let found = await desk.presence(of: application)
+        if !Task.isCancelled { presence = found }
+      }
     case .leftovers:
       choice = leftover.map { Choice($0.items, chosen: .offered) }
       opening = Task { await measureChoice() }
@@ -248,6 +264,21 @@ package final class Model {
     } catch {
       work = nil
       await refresh()
+      report(error)
+    }
+  }
+
+  /// Takes the selected application of macOS out of sight, or brings back what was there.
+  package func setHidden(_ isHidden: Bool) async {
+    guard page == .builtIn, !isBusy, let application = builtInApplication else { return }
+    work = isHidden ? "Hiding" : "Showing"
+    problem = nil
+    do {
+      presence = try await isHidden ? desk.hide(application) : desk.show(application)
+      work = nil
+    } catch {
+      work = nil
+      presence = await desk.presence(of: application)
       report(error)
     }
   }

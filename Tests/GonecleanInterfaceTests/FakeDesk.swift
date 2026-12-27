@@ -17,6 +17,7 @@ final class FakeDesk: Desk {
   var asked: [[String]] = []
   var measured: Set<String> = []
   var left: [Leftover] = []
+  var shelf = Presence(isInDock: true, widgets: [:])
 
   nonisolated func isShown(_ application: Application) -> Bool {
     application.path.hasPrefix("/Applications/")
@@ -56,6 +57,18 @@ final class FakeDesk: Desk {
       folder: "\(home)/.Trash/x", folderIdentity: identity)
   }
 
+  nonisolated func isBuiltIn(_ application: Application) -> Bool { application.source == .macOS }
+  @MainActor func presence(of application: Application) async -> Presence { shelf }
+  @MainActor func hide(_ application: Application) async throws -> Presence {
+    if let refusal { throw refusal }
+    shelf = Presence(
+      isInDock: false, widgets: shelf.widgets.mapValues { _ in false }, canComeBack: true)
+    return shelf
+  }
+  @MainActor func show(_ application: Application) async throws -> Presence {
+    shelf = Presence(isInDock: true, widgets: shelf.widgets.mapValues { _ in true })
+    return shelf
+  }
   @MainActor func leftovers(in inventory: Inventory) async -> [Leftover] { left }
   @MainActor func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal {
     if let refusal { throw refusal }

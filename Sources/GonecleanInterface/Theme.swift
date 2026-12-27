@@ -17,9 +17,7 @@ enum Theme {
     static let row: CGFloat = 40
     static let bar: CGFloat = 56
     static let sizeColumn: CGFloat = 80
-    static let leastList: CGFloat = 264
-    static let list: CGFloat = 312
-    static let mostList: CGFloat = 420
+    static let list: CGFloat = 336
     static let leastDetail: CGFloat = 480
     static let leastHeight: CGFloat = 440
     static let window = CGSize(width: 1000, height: 680)

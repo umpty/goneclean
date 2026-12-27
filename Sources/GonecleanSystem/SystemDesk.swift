@@ -79,6 +79,24 @@ package struct SystemDesk: Desk {
     return try remover.remove(now, confirmed: confirmed)
   }
 
+  private var shelf: Shelf { Shelf(layout: layout, settings: SystemShelf(layout: layout)) }
+
+  package func isBuiltIn(_ application: Application) -> Bool {
+    Shelf.isShown(application, layout)
+  }
+
+  @concurrent package func presence(of application: Application) async -> Presence {
+    shelf.presence(of: application)
+  }
+
+  @concurrent package func hide(_ application: Application) async throws -> Presence {
+    try shelf.hide(application)
+  }
+
+  @concurrent package func show(_ application: Application) async throws -> Presence {
+    try shelf.show(application)
+  }
+
   @concurrent package func removals() async -> [(removal: Removal, isThere: Bool)] {
     let remover = remover
     return remover.removals().all.map {

@@ -320,3 +320,57 @@ struct RemovalView: View {
     return gone.removal.folder + path
   }
 }
+
+/// An application of macOS, and where it can be seen.
+struct BuiltInView: View {
+  let model: Model
+  let application: Application
+
+  private var states: [(String, String)] {
+    guard let presence = model.presence else { return [] }
+    let widgets = presence.widgets.values
+    return [
+      ("Dock", presence.isInDock ? "Shown" : "Not shown"),
+      (
+        widgets.count == 1 ? "Widget" : "Widgets",
+        widgets.isEmpty ? "None" : widgets.contains(true) ? "On" : "Off"
+      ),
+      ("Apps and Spotlight", "Always shown"),
+      ("Disk", "Always there"),
+    ]
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Head(
+        icon: model.icon(of: application.path), name: application.name,
+        facts: [application.version, "Part of macOS", application.identifier?.text]
+          .compactMap(\.self))
+      Divider()
+      ScrollView {
+        Plate(title: "Where it is") {
+          ForEach(Array(states.enumerated()), id: \.offset) { index, state in
+            if index > 0 { Divider() }
+            HStack {
+              Text(state.0)
+              Spacer(minLength: Theme.Space.small)
+              Text(state.1).foregroundStyle(Color.quiet)
+            }
+            .padding(.horizontal, Theme.Space.medium)
+            .padding(.vertical, Theme.Space.small)
+            .accessibilityElement(children: .combine)
+          }
+        }
+        .padding(Theme.Space.large)
+      }
+      Divider()
+      Bar(model: model, problem: model.problem) {
+        Button("Show Again") { Task { await model.setHidden(false) } }
+          .disabled(model.isBusy || model.presence?.canComeBack != true)
+        Button("Hide") { Task { await model.setHidden(true) } }
+          .buttonStyle(.borderedProminent)
+          .disabled(model.isBusy || model.presence?.isHidden != false)
+      }
+    }
+  }
+}

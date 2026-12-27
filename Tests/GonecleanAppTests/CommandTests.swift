@@ -211,6 +211,25 @@ struct CommandTests {
     #expect(second.status == 0 && !FileManager.default.fileExists(atPath: container))
   }
 
+  @Test func hidesAnApplicationOfMacOS() throws {
+    let root = try Root()
+    try root.add("System/Applications/Chess.app", "com.apple.Chess")
+    let dock =
+      ["persistent-apps": [["tile-data": ["bundle-identifier": "com.apple.Chess"]]], "size": 4]
+      as [String: Any]
+    let data = try PropertyListSerialization.data(fromPropertyList: dock, format: .xml, options: 0)
+    try root.write(
+      "home/Library/Preferences/com.apple.dock.plist", String(decoding: data, as: UTF8.self))
+    #expect(try goneclean("hide", "Chess", "-n", root: root.path).output == "Chess: in the Dock\n")
+    #expect(try goneclean("hide", "Chess", root: root.path).output == "Chess: not in the Dock\n")
+    #expect(
+      try goneclean("hide", "Chess", "--undo", root: root.path).output == "Chess: in the Dock\n")
+    #expect(try goneclean("hide", "Writer", root: root.path).status == 1)
+    #expect(
+      try goneclean("remove", "Chess", "--yes", root: root.path).diagnostics.contains(
+        "part of macOS"))
+  }
+
   @Test func doesNotRemoveWithoutAnAnswer() throws {
     let root = try Root()
     let answer = try goneclean("remove", "Writer", root: root.path)

@@ -8,8 +8,7 @@ struct WindowView: View {
 
   var body: some View {
     NavigationSplitView {
-      sidebar.navigationSplitViewColumnWidth(
-        min: Theme.Size.leastList, ideal: Theme.Size.list, max: Theme.Size.mostList)
+      sidebar.navigationSplitViewColumnWidth(Theme.Size.list)
     } detail: {
       detail.frame(minWidth: Theme.Size.leastDetail, minHeight: Theme.Size.leastHeight)
     }
@@ -28,6 +27,7 @@ struct WindowView: View {
       switch model.page {
       case .applications: ApplicationList(model: model)
       case .leftovers: LeftoverList(model: model)
+      case .builtIn: BuiltInList(model: model)
       case .removed: RemovedList(model: model)
       }
     }
@@ -48,6 +48,12 @@ struct WindowView: View {
         LeftoverView(model: model, leftover: leftover)
       } else {
         Quiet(text: model.leftovers == nil ? "" : "Nothing selected")
+      }
+    case .builtIn:
+      if let application = model.builtInApplication {
+        BuiltInView(model: model, application: application)
+      } else {
+        Quiet(text: model.builtIn == nil ? "" : "No application selected")
       }
     case .removed:
       if let gone = model.removal {
@@ -175,6 +181,24 @@ private struct LeftoverList: View {
     } else {
       ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+  }
+}
+
+private struct BuiltInList: View {
+  @Bindable var model: Model
+
+  var body: some View {
+    List(model.builtIn ?? [], id: \.path, selection: $model.chosenBuiltIn) { application in
+      HStack(spacing: Theme.Space.small) {
+        Image(nsImage: model.icon(of: application.path)).resizable()
+          .frame(width: Theme.Size.icon, height: Theme.Size.icon).accessibilityHidden(true)
+        Text(Words.plain(application.name)).lineLimit(1)
+      }
+      .frame(height: Theme.Size.row)
+      .accessibilityElement(children: .combine)
+    }
+    .listStyle(.sidebar)
+    .disabled(model.isBusy)
   }
 }
 

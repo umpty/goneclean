@@ -142,6 +142,19 @@ struct ViewTests {
     try draw(main, "leftovers")
   }
 
+  @Test func drawsAnApplicationOfMacOS() async throws {
+    let desk = filled()
+    desk.applications.append(application("Chess", "com.apple.Chess", source: .macOS))
+    desk.shelf.widgets = [try #require(Identifier("com.apple.Chess.widget")): true]
+    let main = try await opened(desk, nil)
+    main.model.page = .builtIn
+    main.model.chosenBuiltIn = "/Applications/Chess.app"
+    try await wait { main.model.presence != nil }
+    try draw(main, "macos")
+    await main.model.setHidden(true)
+    try draw(main, "macos-hidden")
+  }
+
   @Test func drawsWhatWasRemoved() async throws {
     let desk = filled()
     let main = try await opened(desk, "Draftboard")

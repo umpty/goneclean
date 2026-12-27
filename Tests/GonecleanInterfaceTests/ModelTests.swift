@@ -123,4 +123,22 @@ struct ModelTests {
     #expect(desk.measured.contains("/c") && !desk.measured.contains("/k"))
     #expect(model.choice?.sizes["/k"] == Measure(unread: 1))
   }
+
+  @Test func hidesAnApplicationOfMacOS() async throws {
+    let desk = desk()
+    desk.applications.append(application("Chess", "com.apple.Chess", source: .macOS))
+    let model = try await opened(desk)
+    #expect(model.rows?.contains { $0.application.name == "Chess" } == false)
+    model.page = .builtIn
+    model.chosenBuiltIn = "/Applications/Chess.app"
+    desk.refusal = .noAdministrator
+    await model.setHidden(true)
+    #expect(model.problem != nil && model.presence?.isHidden == false && !model.isBusy)
+    #expect(!model.canRemove)
+    desk.refusal = nil
+    await model.setHidden(true)
+    #expect(model.problem == nil && model.presence?.isHidden == true)
+    await model.setHidden(false)
+    #expect(model.presence?.isInDock == true)
+  }
 }

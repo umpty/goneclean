@@ -16,6 +16,11 @@ nonisolated package protocol Desk: Sendable {
   func remove(_ application: Application, confirmed: [Item]) async throws -> Removal
   func leftovers(in inventory: Inventory) async -> [Leftover]
   func remove(_ leftover: Leftover, confirmed: [Item]) async throws -> Removal
+  /// Whether it is an application of macOS that can be taken out of sight.
+  func isBuiltIn(_ application: Application) -> Bool
+  func presence(of application: Application) async -> Presence
+  func hide(_ application: Application) async throws -> Presence
+  func show(_ application: Application) async throws -> Presence
   func removals() async -> [(removal: Removal, isThere: Bool)]
   func putBack(_ removal: Removal) async throws -> Removal
   @MainActor func icon(of path: String) -> NSImage
