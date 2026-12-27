@@ -47,7 +47,7 @@ struct Remove: AsyncParsableCommand {
       finding, chosen: Set(items.map(\.path)), hasFullAccess: scene.facts.hasFullAccess())
     try Output.write(report.text(home: scene.layout.home))
     if quit, !dryRun, !surroundings.programs(inside: finding.application.path).isEmpty {
-      guard await surroundings.quit(finding.application.path, within: Self.patience) else {
+      guard await surroundings.quit(finding.application, within: Self.patience) else {
         throw Failure(text: "\(Words.plain(finding.application.name)) did not quit")
       }
     }

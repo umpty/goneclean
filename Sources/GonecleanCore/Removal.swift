@@ -98,6 +98,8 @@ package protocol Surroundings: Sendable {
   func trash(_ path: String) throws -> String
   /// Ends a job of launchd, and says whether it was there.
   func end(job label: String) -> Bool
+  /// The process of a job of launchd, while it runs.
+  func process(ofJob label: String) -> Int32?
   /// Starts a job of launchd again.
   func start(jobAt path: String) -> Bool
   /// Tells macOS that settings on the disk are not the ones that it remembers.

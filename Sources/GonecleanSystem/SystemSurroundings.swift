@@ -46,6 +46,17 @@ package struct SystemSurroundings: Surroundings {
     return true
   }
 
+  package func process(ofJob label: String) -> Int32? {
+    guard layout.isReal,
+      let answer = Tool.run(
+        "/bin/launchctl", ["print", "\(domain)/\(label)"], patience: Self.patience),
+      answer.status == 0
+    else { return nil }
+    let lines = String(decoding: answer.output, as: UTF8.self).split(separator: "\n")
+    let line = lines.first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("pid = ") }
+    return line?.split(separator: " ").last.flatMap { Int32($0) }
+  }
+
   package func start(jobAt path: String) -> Bool {
     layout.isReal && launchctl(["bootstrap", domain, path])
   }
@@ -109,17 +120,25 @@ package struct SystemSurroundings: Surroundings {
       })
   }
 
-  /// Asks the programs in an application to quit, as the menu does, and says whether all of them did.
-  package func quit(_ path: String, within limit: Duration) async -> Bool {
-    let running = programs(inside: path).filter { !$0.isOfMacOS }
-    for program in running {
-      NSRunningApplication(processIdentifier: program.process)?.terminate()
+  /// Asks everything in an application to quit, and says whether all of it did. Nothing is forced.
+  package func quit(_ application: Application, within limit: Duration) async -> Bool {
+    func running() -> [RunningProgram] {
+      programs(inside: application.path).filter { !$0.isOfMacOS }
+    }
+    // launchd would start these again.
+    for label in application.jobs { _ = end(job: label) }
+    for program in running() {
+      if let window = NSRunningApplication(processIdentifier: program.process) {
+        window.terminate()
+      } else {
+        kill(program.process, SIGTERM)
+      }
     }
     let end = ContinuousClock.now + limit
     while ContinuousClock.now < end {
-      if programs(inside: path).allSatisfy(\.isOfMacOS) { return true }
+      if running().isEmpty { return true }
       try? await Task.sleep(for: .milliseconds(100))
     }
-    return false
+    return running().isEmpty
   }
 }

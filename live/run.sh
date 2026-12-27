@@ -92,11 +92,13 @@ diff "$work/before" "$work/dry" || fail "the dry run changed something"
 
 launchctl bootstrap "gui/$(id -u)" "$job"
 sleep 1
-pgrep -f "Draft Board.app.*wait" || fail "the helper does not run"
-if goneclean remove "Draft Board" --yes > "$out/running.txt" 2>&1; then fail "it removed what runs"; fi
+pgrep -f "Draft Board.app.*wait" > /dev/null || fail "the helper does not run"
+"/Applications/Draft.app/Contents/MacOS/program" wait &
+if goneclean remove "Draft" --yes > "$out/running.txt" 2>&1; then fail "it removed what runs"; fi
 tail -1 "$out/running.txt"
-launchctl bootout "gui/$(id -u)/org.example.draft.helper"
-sleep 1
+goneclean remove "Draft" --yes --quit > "$out/quit.txt" 2>&1 || fail "quitting first"
+if pgrep -f "Draft.app.*wait" > /dev/null; then fail "it did not quit"; fi
+goneclean put-back || fail "putting back what was quit"
 
 if goneclean remove "Draft Board" --yes | tee "$out/remove.txt"; then
   snapshot "$work/after"
@@ -113,14 +115,19 @@ if goneclean remove "Draft Board" --yes | tee "$out/remove.txt"; then
     "$HOME/Letters/org.example.draft/letter" "$library/Preferences/org.example.draft.old.plist"; do
     if [ ! -e "$path" ]; then fail "$path is gone too"; fi
   done
+  if pgrep -f "Draft Board.app.*wait" > /dev/null; then fail "the helper still runs"; fi
   goneclean history
   goneclean put-back || fail "putting back"
+  sleep 1
+  pgrep -f "Draft Board.app.*wait" > /dev/null || fail "the helper does not run again"
   goneclean history
   snapshot "$work/back"
   # The folders that things were in have a new time. Nothing else may differ.
   diff <(grep -vF "'$library/LaunchAgents' " "$work/before") <(grep -vF "'$library/LaunchAgents' " "$work/back") || fail "what is back is not the same"
   codesign --verify --strict "/Applications/Draft Board.app" || fail "the signature broke"
-  open -W "/Applications/Draft Board.app" || fail "it does not start anymore"
+  launchctl bootout "gui/$(id -u)/org.example.draft.helper" || true
+  sleep 1
+  open -n -W "/Applications/Draft Board.app" || fail "it does not start anymore"
 else
   fail "the removal"
 fi
@@ -133,17 +140,17 @@ if goneclean remove Locked --yes > "$out/locked.txt" 2>&1; then fail "it removed
 tail -1 "$out/locked.txt"
 [ -e "$library/Preferences/org.example.locked.plist" ] || fail "the settings of what is locked did not come back"
 chflags nouchg "/Applications/Locked.app"
-goneclean remove Locked --yes
+goneclean remove Locked --yes || fail "removing what is not locked anymore"
 [ -z "$(defaults read org.example.locked key 2> /dev/null)" ] || fail "macOS still remembers the settings"
-goneclean put-back
+goneclean put-back || fail "putting back settings"
 [ "$(defaults read org.example.locked key)" = first ] || fail "the settings are not back"
 
-mv "/Applications/Locked.app" "$work/"
+rm -rf /Applications/Locked.app
 goneclean leftovers | tee "$out/leftovers.txt"
 grep -q '^org.example.locked' "$out/leftovers.txt" || fail "what Locked left behind is not found"
-goneclean leftovers --remove org.example.locked --yes
+goneclean leftovers --remove org.example.locked --yes || fail "removing a leftover"
 [ ! -e "$library/Preferences/org.example.locked.plist" ] || fail "the leftover is still there"
-goneclean put-back
+goneclean put-back || fail "putting back a leftover"
 [ "$(defaults read org.example.locked key)" = first ] || fail "the leftover is not back"
 
 if command -v brew > /dev/null; then
@@ -173,7 +180,7 @@ if widget | grep -q '^ *-'; then fail "the widget is still off"; fi
 # Made by somebody that Apple knows, which macOS protects more than the others.
 curl -fsSL -o "$work/real.zip" https://github.com/newmarcel/KeepingYouAwake/releases/download/1.6.8/KeepingYouAwake-1.6.8.zip
 ditto -x -k "$work/real.zip" /Applications
-goneclean show /Applications/KeepingYouAwake.app
+goneclean show /Applications/KeepingYouAwake.app || fail "showing a signed application"
 goneclean remove /Applications/KeepingYouAwake.app --yes || fail "removing a signed application"
 [ ! -e /Applications/KeepingYouAwake.app ] || fail "the signed application is still there"
 goneclean put-back || fail "putting a signed application back"
@@ -198,6 +205,7 @@ places=("/Applications/Of Root.app" "/Library/Application Support/org.example.of
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/before"
 "$program" remove "Of Root" --yes --with /Library/PrivilegedHelperTools/org.example.ofroot.service --with "$service" | tee "$out/root.txt" || fail "removing what is of root"
 for path in "${places[@]}"; do if [ -e "$path" ]; then fail "$path is still there"; fi; done
+sleep 1
 if pgrep -f org.example.ofroot.service > /dev/null; then fail "the service still runs"; fi
 "$program" put-back || fail "putting back what is of root"
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/back"

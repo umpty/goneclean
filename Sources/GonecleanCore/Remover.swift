@@ -59,7 +59,7 @@ package struct Remover: Sendable {
   package func check(_ finding: Finding, _ confirmed: [Item]) throws(Refusal) {
     if let obstacle = finding.obstacle { throw .obstacle(obstacle) }
     try compare(confirmed, with: finding.items)
-    try checkRunning(finding.application.path)
+    try checkRunning(finding.application.path, confirmed)
     try checkRights(confirmed)
   }
 
@@ -125,7 +125,7 @@ package struct Remover: Sendable {
     do {
       for index in removal.entries.indices {
         let entry = removal.entries[index]
-        if entry.kind == .agent, let label = label(of: entry), surroundings.end(job: label) {
+        if entry.kind == .agent, let label = label(at: entry.path), surroundings.end(job: label) {
           removal.entries[index].job = label
         }
       }
@@ -159,8 +159,13 @@ package struct Remover: Sendable {
     removal.entries.map(\.path).filter { exists($0) }
   }
 
-  private func checkRunning(_ path: String) throws(Refusal) {
-    let running = surroundings.programs(inside: path).filter { !$0.isOfMacOS }
+  /// The agents that go along are ended on the way, so they hold nothing back.
+  private func checkRunning(_ path: String, _ confirmed: [Item]) throws(Refusal) {
+    let agents = confirmed.filter { $0.kind == .agent }.compactMap { label(at: $0.path) }
+      .compactMap(surroundings.process)
+    let running = surroundings.programs(inside: path).filter {
+      !$0.isOfMacOS && !agents.contains($0.process)
+    }
     guard running.isEmpty else {
       let names = Set(running.map { ($0.path as NSString).lastPathComponent })
       throw .running(names.sorted())
@@ -175,8 +180,8 @@ package struct Remover: Sendable {
     return "\(name.replacing(":", with: "-").prefix(60)) \(date)"
   }
 
-  private func label(of entry: Removal.Entry) -> String? {
-    let (parent, name) = Self.split(entry.path)
+  private func label(at path: String) -> String? {
+    let (parent, name) = Self.split(path)
     return (try? Folder(parent).read(name, limit: 1 << 20)).flatMap(Job.init)?.label
   }
 

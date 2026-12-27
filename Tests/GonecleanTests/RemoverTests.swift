@@ -43,6 +43,7 @@ private final class Around: Surroundings {
     note("end \(label)")
     return true
   }
+  func process(ofJob label: String) -> Int32? { label == "org.example.job" ? 3 : nil }
   func start(jobAt path: String) -> Bool {
     note("start \((path as NSString).lastPathComponent)")
     return true
@@ -224,7 +225,10 @@ struct RemoverTests {
     #expect(throws: Refusal.running(["Writer"])) {
       try busy.remove(finding, confirmed: chosen(finding))
     }
-    let idle = Remover(layout: stage.layout, surroundings: Around(stage, running: [widget]))
+    let agent = RunningProgram(process: 3, path: "/x/Writer.app/Contents/MacOS/helper")
+    let idle = Remover(layout: stage.layout, surroundings: Around(stage, running: [widget, agent]))
+    let without = chosen(finding).filter { $0.kind != .agent }
+    #expect(throws: Refusal.running(["helper"])) { try idle.check(finding, without) }
     #expect(try idle.remove(finding, confirmed: chosen(finding)).state == .removed)
   }
 

@@ -52,7 +52,7 @@ package struct SystemDesk: Desk {
   @concurrent package func hasFullAccess() async -> Bool { facts.hasFullAccess() }
 
   @concurrent package func quit(_ application: Application) async -> Bool {
-    await surroundings.quit(application.path, within: Self.patience)
+    await surroundings.quit(application, within: Self.patience)
   }
 
   /// Looks at everything once more, because the list may have been open for hours.
