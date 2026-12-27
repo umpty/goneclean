@@ -17,41 +17,46 @@ let package = Package(
   name: "goneclean",
   platforms: [.macOS(.v15)],
   products: [
-    .library(
-      name: "Goneclean",
-      targets: ["Goneclean"]
-    ),
     .executable(
       name: "goneclean",
-      targets: ["GonecleanCLI"]
-    ),
+      targets: ["GonecleanApp"]
+    )
   ],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
-    .package(url: "https://github.com/apple/swift-system", from: "1.9.1"),
+    .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2")
   ],
   targets: [
     .target(
-      name: "Goneclean",
+      name: "GonecleanFiles",
+      swiftSettings: settings
+    ),
+    .target(
+      name: "GonecleanCore",
+      dependencies: ["GonecleanFiles"],
+      swiftSettings: settings
+    ),
+    .target(
+      name: "GonecleanSystem",
+      dependencies: ["GonecleanCore", "GonecleanFiles"],
       swiftSettings: settings
     ),
     .executableTarget(
-      name: "GonecleanCLI",
+      name: "GonecleanApp",
       dependencies: [
-        "Goneclean",
+        "GonecleanCore",
+        "GonecleanSystem",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        .product(name: "SystemPackage", package: "swift-system"),
       ],
       swiftSettings: settings
     ),
     .testTarget(
       name: "GonecleanTests",
-      dependencies: ["Goneclean"],
+      dependencies: ["GonecleanCore", "GonecleanFiles", "GonecleanSystem"],
       swiftSettings: settings
     ),
     .testTarget(
-      name: "GonecleanCLITests",
-      dependencies: ["GonecleanCLI"],
+      name: "GonecleanAppTests",
+      dependencies: ["GonecleanApp"],
       swiftSettings: settings
     ),
   ],
