@@ -62,7 +62,9 @@ let package = Package(
     ),
     .testTarget(
       name: "GonecleanInterfaceTests",
-      dependencies: ["GonecleanCore", "GonecleanFiles", "GonecleanInterface"],
+      dependencies: [
+        "GonecleanCore", "GonecleanFiles", "GonecleanInterface", "GonecleanSystem",
+      ],
       swiftSettings: settings + [.defaultIsolation(MainActor.self)]
     ),
     .testTarget(
