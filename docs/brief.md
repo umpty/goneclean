@@ -23,7 +23,7 @@ Read are their pages and reports, not their code. Pearcleaner ran on macOS 27.3 
 |---|---|---|---|---|
 | The Finder | Used | Everything goes to the Trash | Leaves everything but the application | The Trash |
 | PureMac 3.6 (MIT) | Read | Free, many places, containers and teams, the Trash | Its page calls the matching heuristic, with names of companies and parts of paths | Nothing |
-| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro, and `uninstall-all` takes all that it lists | Leftovers |
+| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro. By its help, `uninstall-all` takes all related files. That was not tried | Leftovers |
 | AppCleaner | Read | Small, shows a list first | Matches names too | The list before the removal |
 
 ## What makes this one worth using
