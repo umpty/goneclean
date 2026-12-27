@@ -1,0 +1,87 @@
+import AppKit
+import GonecleanCore
+import GonecleanFiles
+import GonecleanInterface
+
+/// A Mac that does not exist, with answers that a test chooses.
+@MainActor
+final class FakeDesk: Desk {
+  nonisolated let home = "/Users/somebody"
+  var applications: [Application] = []
+  var findings: [String: Finding] = [:]
+  var sizes: [String: Measure] = [:]
+  var access = true
+  var refusal: Refusal?
+  var quits = true
+  var gone: [(removal: Removal, isThere: Bool)] = []
+  var asked: [[String]] = []
+
+  nonisolated func isShown(_ application: Application) -> Bool {
+    application.path.hasPrefix("/Applications/")
+  }
+  @MainActor func inventory() async -> Inventory { Inventory(applications: applications) }
+  @MainActor func find(_ application: Application, in inventory: Inventory) async -> Finding {
+    findings[application.path]
+      ?? Finding(
+        application: application, items: [item(application.path, .application)], sameName: [],
+        unseen: [], obstacle: nil)
+  }
+  @MainActor func measure(_ path: String) async -> Measure { sizes[path] ?? Measure(bytes: 24_600) }
+  @MainActor func lastUse(of path: String) async -> Date? {
+    path.contains("Never") ? nil : Date(timeIntervalSince1970: 1_790_000_000)
+  }
+  @MainActor func hasFullAccess() async -> Bool { access }
+  @MainActor func quit(_ application: Application) async -> Bool { quits }
+
+  @MainActor func remove(_ application: Application, confirmed: [Item]) async throws -> Removal {
+    if let refusal { throw refusal }
+    asked.append(confirmed.map(\.path))
+    applications.removeAll { $0.path == application.path }
+    let removal = made(application, confirmed)
+    gone.insert((removal, true), at: 0)
+    return removal
+  }
+
+  @MainActor func made(_ application: Application, _ items: [Item]) -> Removal {
+    Removal(
+      format: 1, id: UUID(), date: Date(timeIntervalSince1970: 1_798_000_000),
+      name: application.name, identifier: application.identifier?.text,
+      version: application.version, state: .removed,
+      entries: items.map { .init(path: $0.path, kind: $0.kind, identity: $0.identity, job: nil) },
+      folder: "\(home)/.Trash/x", folderIdentity: identity)
+  }
+
+  @MainActor func removals() async -> [(removal: Removal, isThere: Bool)] { gone }
+
+  @MainActor func putBack(_ removal: Removal) async throws -> Removal {
+    if let refusal { throw refusal }
+    gone.removeAll { $0.removal.id == removal.id }
+    applications.append(application(removal.name, removal.identifier))
+    return removal
+  }
+
+  @MainActor func icon(of path: String) -> NSImage {
+    NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()
+  }
+  @MainActor func reveal(_ path: String) {}
+  @MainActor func openAccessSettings() {}
+}
+
+nonisolated let identity = FileIdentity(device: 1, number: 2, born: 3, kind: .folder, owner: 501)
+
+nonisolated func item(_ path: String, _ kind: Kind, _ standing: Item.Standing = .chosen) -> Item {
+  Item(path: path, kind: kind, identity: identity, standing: standing, evidence: "org.example")
+}
+
+nonisolated func application(
+  _ name: String, _ identifier: String?, source: Application.Source = .other
+)
+  -> Application
+{
+  Application(
+    path: "/Applications/\(name).app", name: name, version: "4.2.1",
+    identifier: identifier.flatMap(Identifier.init),
+    doubt: identifier == nil ? "it has no identifier that can be used" : nil, signature: nil,
+    parts: [], groups: [], unprovenGroups: [], jobs: [], cloudContainers: [], syncs: false,
+    source: source, cask: nil, hasSystemExtension: false, isUnclear: false)
+}

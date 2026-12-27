@@ -1,0 +1,22 @@
+package import AppKit
+package import GonecleanCore
+package import GonecleanFiles
+
+/// Everything that the window asks of the Mac.
+nonisolated package protocol Desk: Sendable {
+  var home: String { get }
+  /// Whether it is in a folder for applications, and not somewhere else on the disk.
+  func isShown(_ application: Application) -> Bool
+  func inventory() async -> Inventory
+  func find(_ application: Application, in inventory: Inventory) async -> Finding
+  func measure(_ path: String) async -> Measure
+  func lastUse(of path: String) async -> Date?
+  func hasFullAccess() async -> Bool
+  func quit(_ application: Application) async -> Bool
+  func remove(_ application: Application, confirmed: [Item]) async throws -> Removal
+  func removals() async -> [(removal: Removal, isThere: Bool)]
+  func putBack(_ removal: Removal) async throws -> Removal
+  @MainActor func icon(of path: String) -> NSImage
+  @MainActor func reveal(_ path: String)
+  @MainActor func openAccessSettings()
+}

@@ -19,8 +19,15 @@ struct Program: AsyncParsableCommand {
     subcommands: [List.self, Show.self, Remove.self, PutBack.self, History.self]
   )
 
+  /// Opened by the Finder it is the application, typed in a terminal the command.
+  private static var isOpened: Bool {
+    CommandLine.arguments.count == 1 && getppid() == 1
+      && Bundle.main.bundleURL.pathExtension == "app"
+  }
+
   static func main() async {
     do {
+      if isOpened { return ApplicationDelegate.start(try Scene.layout()) }
       var command = try parseAsRoot()
       if var command = command as? any AsyncParsableCommand {
         try await command.run()

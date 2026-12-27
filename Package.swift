@@ -36,14 +36,20 @@ let package = Package(
       swiftSettings: settings
     ),
     .target(
-      name: "GonecleanSystem",
+      name: "GonecleanInterface",
       dependencies: ["GonecleanCore", "GonecleanFiles"],
+      swiftSettings: settings + [.defaultIsolation(MainActor.self)]
+    ),
+    .target(
+      name: "GonecleanSystem",
+      dependencies: ["GonecleanCore", "GonecleanFiles", "GonecleanInterface"],
       swiftSettings: settings
     ),
     .executableTarget(
       name: "GonecleanApp",
       dependencies: [
         "GonecleanCore",
+        "GonecleanInterface",
         "GonecleanSystem",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ],
@@ -53,6 +59,11 @@ let package = Package(
       name: "GonecleanTests",
       dependencies: ["GonecleanCore", "GonecleanFiles", "GonecleanSystem"],
       swiftSettings: settings
+    ),
+    .testTarget(
+      name: "GonecleanInterfaceTests",
+      dependencies: ["GonecleanCore", "GonecleanFiles", "GonecleanInterface"],
+      swiftSettings: settings + [.defaultIsolation(MainActor.self)]
     ),
     .testTarget(
       name: "GonecleanAppTests",

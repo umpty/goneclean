@@ -1,0 +1,86 @@
+package import AppKit
+package import GonecleanCore
+package import GonecleanFiles
+package import GonecleanInterface
+
+/// The Mac, as the window sees it. Everything that takes long runs beside the main thread.
+package struct SystemDesk: Desk {
+  private static let patience = Duration.seconds(15)
+  private static let accessSettings =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+  private let layout: Layout
+  private let itself: String
+  private let facts: SystemFacts
+  private let surroundings: SystemSurroundings
+
+  package init(layout: Layout, itself: String) {
+    self.layout = layout
+    self.itself = itself
+    facts = SystemFacts(layout: layout)
+    surroundings = SystemSurroundings(layout: layout)
+  }
+
+  package var home: String { layout.home }
+
+  private var remover: Remover { Remover(layout: layout, surroundings: surroundings) }
+
+  package func isShown(_ application: Application) -> Bool {
+    layout.applications.contains { application.path.hasPrefix($0 + "/") }
+  }
+
+  @concurrent package func inventory() async -> Inventory {
+    await Inventory.read(
+      layout, signatures: CodeSignatures(), elsewhere: facts.applicationsElsewhere())
+  }
+
+  @concurrent package func find(_ application: Application, in inventory: Inventory) async
+    -> Finding
+  {
+    Finder(layout: layout, inventory: inventory, itself: itself).find(application)
+  }
+
+  @concurrent package func measure(_ path: String) async -> Measure {
+    Measure.of(path) { Task.isCancelled }
+  }
+
+  @concurrent package func lastUse(of path: String) async -> Date? { facts.lastUse(of: path) }
+
+  @concurrent package func hasFullAccess() async -> Bool { facts.hasFullAccess() }
+
+  @concurrent package func quit(_ application: Application) async -> Bool {
+    await surroundings.quit(application.path, within: Self.patience)
+  }
+
+  /// Looks at everything once more, because the list may have been open for hours.
+  @concurrent package func remove(_ application: Application, confirmed: [Item]) async throws
+    -> Removal
+  {
+    let inventory = await inventory()
+    guard let now = inventory.applications.first(where: { $0.path == application.path }) else {
+      throw Refusal.changed(application.path)
+    }
+    return try remover.remove(await find(now, in: inventory), confirmed: confirmed)
+  }
+
+  @concurrent package func removals() async -> [(removal: Removal, isThere: Bool)] {
+    let remover = remover
+    return remover.removals().all.map {
+      ($0, $0.state == .moving || remover.isThere($0))
+    }
+  }
+
+  @concurrent package func putBack(_ removal: Removal) async throws -> Removal {
+    try remover.putBack(removal)
+  }
+
+  package func icon(of path: String) -> NSImage { NSWorkspace.shared.icon(forFile: path) }
+
+  package func reveal(_ path: String) {
+    NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+  }
+
+  package func openAccessSettings() {
+    if let url = URL(string: Self.accessSettings) { NSWorkspace.shared.open(url) }
+  }
+}

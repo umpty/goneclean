@@ -27,6 +27,16 @@ package struct Item: Sendable {
   package let standing: Standing
   /// What it was found by.
   package let evidence: String
+
+  package init(
+    path: String, kind: Kind, identity: FileIdentity, standing: Standing, evidence: String
+  ) {
+    self.path = path
+    self.kind = kind
+    self.identity = identity
+    self.standing = standing
+    self.evidence = evidence
+  }
 }
 
 /// Everything that was found for one application.
@@ -42,6 +52,17 @@ package struct Finding: Sendable {
   package let sameName: [String]
   package let unseen: [FileProblem]
   package let obstacle: Obstacle?
+
+  package init(
+    application: Application, items: [Item], sameName: [String], unseen: [FileProblem],
+    obstacle: Obstacle?
+  ) {
+    self.application = application
+    self.items = items
+    self.sameName = sameName
+    self.unseen = unseen
+    self.obstacle = obstacle
+  }
 }
 
 /// Finds what belongs to an application. It only reads.

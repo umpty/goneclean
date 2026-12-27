@@ -1,0 +1,291 @@
+import GonecleanCore
+import GonecleanFiles
+import SwiftUI
+
+/// One application with everything that was found, in groups by what happens to it.
+struct DetailView: View {
+  let model: Model
+  let detail: Model.Detail
+
+  private var finding: Finding { detail.finding }
+
+  private func items(_ matches: (Item.Standing) -> Bool) -> [Item] {
+    finding.items.filter { matches($0.standing) }
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Head(
+        icon: model.icon(of: finding.application.path), name: finding.application.name,
+        facts: [
+          finding.application.version,
+          finding.application.source == .other ? nil : Words.source(finding.application.source),
+          finding.application.identifier?.text,
+        ].compactMap(\.self))
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: Theme.Space.wide) {
+          Group(title: "Belongs to it", items: items { $0 == .chosen }, model, detail)
+          Group(title: "May belong to it", items: items { $0 == .offered }, model, detail)
+          Group(
+            title: "Stays",
+            items: items { if case .kept = $0 { true } else { false } }, model, detail)
+          Places(
+            title: "Has only the same name", places: finding.sameName.map { ($0, nil) }, model)
+          Places(
+            title: "Not looked at", places: finding.unseen.map { ($0.path, $0.reason) }, model)
+        }
+        .padding(Theme.Space.large)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      Divider()
+      Bar(
+        model: model, problem: note,
+        state: finding.application.doubt.map { "Only the application is found: \($0)" }
+      ) {
+        if model.canQuit {
+          Button("Quit \(Words.plain(finding.application.name))") { Task { await model.quit() } }
+        }
+        Text(detail.size.map(Words.size) ?? "").monospacedDigit().foregroundStyle(Color.quiet)
+        Button("Move to Trash") { Task { await model.remove() } }
+          .keyboardShortcut(.delete, modifiers: .command)
+          .buttonStyle(.borderedProminent)
+          .disabled(!model.canRemove)
+      }
+    }
+  }
+
+  private var note: String? {
+    if let problem = model.problem { return problem }
+    if let obstacle = finding.obstacle {
+      return "Cannot be removed: \(Words.obstacle(obstacle))"
+    }
+    return nil
+  }
+}
+
+struct Head: View {
+  let icon: NSImage
+  let name: String
+  let facts: [String]
+
+  var body: some View {
+    HStack(spacing: Theme.Space.medium) {
+      Image(nsImage: icon).resizable().frame(width: Theme.Size.head, height: Theme.Size.head)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: Theme.Space.tiny) {
+        Text(Words.plain(name)).font(.title2.weight(.semibold)).lineLimit(1)
+          .truncationMode(.middle).accessibilityAddTraits(.isHeader)
+        HStack(spacing: Theme.Space.medium) {
+          ForEach(Array(facts.enumerated()), id: \.offset) {
+            Text(Words.plain($0.element)).lineLimit(1).truncationMode(.middle)
+          }
+        }
+        .foregroundStyle(Color.quiet)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(Theme.Space.large)
+  }
+}
+
+/// Rows with a check box, a place and a size.
+private struct Group: View {
+  let title: String
+  let items: [Item]
+  let model: Model
+  let detail: Model.Detail
+
+  init(title: String, items: [Item], _ model: Model, _ detail: Model.Detail) {
+    self.title = title
+    self.items = items
+    self.model = model
+    self.detail = detail
+  }
+
+  var body: some View {
+    if !items.isEmpty {
+      Plate(title: title) {
+        ForEach(items, id: \.path) { item in
+          if item.path != items.first?.path { Divider() }
+          row(item)
+        }
+      }
+    }
+  }
+
+  private func row(_ item: Item) -> some View {
+    let isKept = if case .kept = item.standing { true } else { false }
+    return HStack(spacing: Theme.Space.small) {
+      Toggle(
+        Words.kind(item.kind),
+        isOn: Binding(get: { model.isChosen(item) }, set: { model.choose(item, $0) })
+      )
+      .toggleStyle(.checkbox)
+      .labelsHidden()
+      .disabled(isKept || model.isBusy)
+      .frame(width: Theme.Size.check)
+      Place(path: item.path, title: Words.kind(item.kind), model: model)
+      if case .kept(let reason) = item.standing {
+        Text(Words.plain(Words.reason(reason))).foregroundStyle(Color.quiet).lineLimit(1)
+          .layoutPriority(1)
+      }
+      Text(size(item)).monospacedDigit().foregroundStyle(Color.quiet)
+        .frame(width: Theme.Size.sizeColumn, alignment: .trailing)
+    }
+    .padding(.horizontal, Theme.Space.medium)
+    .padding(.vertical, Theme.Space.small)
+  }
+
+  private func size(_ item: Item) -> String {
+    detail.sizes[item.path].map(Words.size) ?? ""
+  }
+}
+
+/// What a thing is, and below it where it is.
+private struct Place: View {
+  let path: String
+  let title: String
+  let model: Model
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(title)
+      Text(short).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(1)
+        .truncationMode(.middle)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .help(Words.plain(path))
+    .contextMenu {
+      Button("Show in Finder") { model.reveal(path) }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityAction(named: "Show in Finder") { model.reveal(path) }
+  }
+
+  private var short: String {
+    Words.plain(path.hasPrefix(model.home + "/") ? "~" + path.dropFirst(model.home.count) : path)
+  }
+}
+
+/// Places that stay and have no check box.
+private struct Places: View {
+  let title: String
+  let places: [(String, String?)]
+  let model: Model
+
+  init(title: String, places: [(String, String?)], _ model: Model) {
+    self.title = title
+    self.places = places
+    self.model = model
+  }
+
+  var body: some View {
+    if !places.isEmpty {
+      Plate(title: title) {
+        ForEach(Array(places.enumerated()), id: \.offset) { index, place in
+          if index > 0 { Divider() }
+          HStack(spacing: Theme.Space.small) {
+            Place(
+              path: place.0, title: Words.plain((place.0 as NSString).lastPathComponent),
+              model: model)
+            if let reason = place.1 {
+              Text(Words.plain(reason)).foregroundStyle(Color.quiet).lineLimit(1)
+                .layoutPriority(1)
+            }
+            Button {
+              model.reveal(place.0)
+            } label: {
+              Image(systemName: "arrow.forward.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Show in Finder")
+            .help("Show in Finder")
+          }
+          .padding(.horizontal, Theme.Space.medium)
+          .padding(.vertical, Theme.Space.small)
+        }
+      }
+    }
+  }
+}
+
+struct Plate<Content: View>: View {
+  let title: String
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.small) {
+      Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: 0) { content }
+        .background(Color.plate, in: .rect(cornerRadius: Theme.Radius.plate))
+    }
+  }
+}
+
+/// What happens now or went wrong on the left, and what can be done on the right.
+struct Bar<Actions: View>: View {
+  let model: Model
+  let problem: String?
+  var state: String?
+  @ViewBuilder let actions: Actions
+
+  var body: some View {
+    HStack(spacing: Theme.Space.medium) {
+      if let work = model.work {
+        ProgressView().controlSize(.small)
+        Text(work)
+      } else if let problem {
+        Text(problem).foregroundStyle(Color.problem).lineLimit(2).textSelection(.enabled)
+          .help(problem)
+      } else if let state {
+        Text(state).foregroundStyle(Color.quiet).lineLimit(2).help(state)
+      } else if !model.hasFullAccess {
+        Text("No Full Disk Access").foregroundStyle(Color.quiet)
+        Button("Open Settings") { model.openAccessSettings() }.buttonStyle(.link)
+      }
+      Spacer(minLength: 0)
+      actions
+    }
+    .padding(.horizontal, Theme.Space.large)
+    .frame(height: Theme.Size.bar)
+  }
+}
+
+/// One removal, with everything that went along.
+struct RemovalView: View {
+  let model: Model
+  let gone: Model.Gone
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Head(
+        icon: model.icon(of: applicationInTrash), name: gone.removal.name,
+        facts: [gone.removal.version, gone.removal.identifier].compactMap(\.self))
+      Divider()
+      ScrollView {
+        Plate(title: gone.isThere ? "In the Trash" : "Not found in the Trash") {
+          ForEach(Array(gone.removal.entries.enumerated()), id: \.offset) { index, entry in
+            if index > 0 { Divider() }
+            Place(path: entry.path, title: Words.kind(entry.kind), model: model)
+              .padding(.horizontal, Theme.Space.medium)
+              .padding(.vertical, Theme.Space.small)
+          }
+        }
+        .padding(Theme.Space.large)
+      }
+      Divider()
+      Bar(model: model, problem: model.problem) {
+        Button("Put Back") { Task { await model.putBack() } }
+          .keyboardShortcut(.delete, modifiers: [.command, .shift])
+          .buttonStyle(.borderedProminent)
+          .disabled(!model.canPutBack)
+      }
+    }
+  }
+
+  private var applicationInTrash: String {
+    let path = gone.removal.entries.first { $0.kind == .application }?.path ?? ""
+    return gone.removal.folder + path
+  }
+}

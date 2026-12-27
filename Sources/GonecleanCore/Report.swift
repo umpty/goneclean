@@ -71,8 +71,7 @@ package struct Report: Encodable, Sendable {
       Words.plain(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
     }
     func size(_ line: Line) -> String {
-      line.unread == 0
-        ? Words.size(line.bytes) : line.bytes == 0 ? "?" : "\(Words.size(line.bytes))+"
+      Words.size(Measure(bytes: line.bytes, unread: line.unread))
     }
     var lines = [
       Words.plain([name, version, identifier].compactMap(\.self).joined(separator: "  "))

@@ -63,6 +63,30 @@ package struct Application: Sendable {
   /// Whether something in it could not be read, so that what it uses is not fully known.
   package let isUnclear: Bool
 
+  package init(
+    path: String, name: String, version: String?, identifier: Identifier?, doubt: String?,
+    signature: Signature?, parts: Set<Part>, groups: Set<Identifier>,
+    unprovenGroups: Set<Identifier>, jobs: Set<String>, cloudContainers: Set<String>, syncs: Bool,
+    source: Source, cask: String?, hasSystemExtension: Bool, isUnclear: Bool
+  ) {
+    self.path = path
+    self.name = name
+    self.version = version
+    self.identifier = identifier
+    self.doubt = doubt
+    self.signature = signature
+    self.parts = parts
+    self.groups = groups
+    self.unprovenGroups = unprovenGroups
+    self.jobs = jobs
+    self.cloudContainers = cloudContainers
+    self.syncs = syncs
+    self.source = source
+    self.cask = cask
+    self.hasSystemExtension = hasSystemExtension
+    self.isUnclear = isUnclear
+  }
+
   package var team: String? { signature?.isTrusted == true ? signature?.team : nil }
 
   /// The identifiers of its own parts. A library of somebody else inside of it is not its own.

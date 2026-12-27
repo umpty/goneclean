@@ -1,0 +1,259 @@
+package import AppKit
+package import GonecleanCore
+package import GonecleanFiles
+import Observation
+
+/// What the window shows, and what happens when something in it is used.
+@Observable
+package final class Model {
+  package enum Page: String, CaseIterable, Identifiable {
+    case applications = "Applications"
+    case removed = "Removed"
+    package var id: String { rawValue }
+  }
+
+  package enum Order: String, CaseIterable, Identifiable {
+    case name = "Name"
+    case size = "Size"
+    case used = "Last Used"
+    package var id: String { rawValue }
+  }
+
+  package struct Row: Identifiable {
+    package let application: Application
+    package var lastUse: Date?
+    package var size: Measure?
+    package var id: String { application.path }
+  }
+
+  package struct Detail {
+    package let finding: Finding
+    package var isChosen: Set<String>
+    package var sizes: [String: Measure] = [:]
+
+    init(_ finding: Finding) {
+      self.finding = finding
+      isChosen = Set(finding.items.filter { $0.standing == .chosen }.map(\.path))
+    }
+
+    package var confirmed: [Item] { finding.items.filter { isChosen.contains($0.path) } }
+
+    /// The space of what is chosen, once all of it is known.
+    package var size: Measure? {
+      let known = confirmed.compactMap { sizes[$0.path] }
+      return known.count == confirmed.count ? known.reduce(Measure(), +) : nil
+    }
+  }
+
+  package struct Gone: Identifiable {
+    package let removal: Removal
+    package let isThere: Bool
+    package var id: UUID { removal.id }
+  }
+
+  package var page = Page.applications { didSet { problem = nil } }
+  package var order = Order.name
+  package var search = ""
+  package var selection: String? {
+    didSet { if selection != oldValue { open() } }
+  }
+  package var chosenRemoval: UUID? { didSet { problem = nil } }
+
+  package private(set) var rows: [Row]?
+  package private(set) var gone: [Gone] = []
+  package private(set) var detail: Detail?
+  package private(set) var hasFullAccess = true
+  /// What is happening now, such as `Moving to the Trash`.
+  package private(set) var work: String?
+  package private(set) var problem: String?
+  /// Whether the way out of the problem is to quit the application.
+  package private(set) var canQuit = false
+
+  private let desk: any Desk
+  private var inventory: Inventory?
+  private var opening: Task<Void, Never>?
+  private var measuring: Task<Void, Never>?
+
+  package init(desk: any Desk) { self.desk = desk }
+
+  package var home: String { desk.home }
+
+  package var shown: [Row] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    let found = (rows ?? []).filter {
+      words.isEmpty || $0.application.name.localizedCaseInsensitiveContains(words)
+        || $0.application.identifier?.text.localizedCaseInsensitiveContains(words) == true
+    }
+    return switch order {
+    case .name: found
+    case .size: found.sorted { ($0.size?.bytes ?? -1) > ($1.size?.bytes ?? -1) }
+    case .used: found.sorted { ($0.lastUse ?? .distantPast) < ($1.lastUse ?? .distantPast) }
+    }
+  }
+
+  package var isBusy: Bool { work != nil }
+
+  package var canRemove: Bool {
+    page == .applications && !isBusy && detail?.finding.obstacle == nil
+      && detail?.confirmed.isEmpty == false
+  }
+
+  package var removal: Gone? { gone.first { $0.id == chosenRemoval } }
+
+  package var canPutBack: Bool { page == .removed && !isBusy && removal?.isThere == true }
+
+  // MARK: Reading
+
+  package func refresh() async {
+    measuring?.cancel()
+    hasFullAccess = await desk.hasFullAccess()
+    let inventory = await desk.inventory()
+    self.inventory = inventory
+    var fresh: [Row] = []
+    for application in inventory.applications
+    where application.source != .macOS && desk.isShown(application) {
+      let old = rows?.first { $0.id == application.path }
+      fresh.append(
+        Row(
+          application: application, lastUse: await desk.lastUse(of: application.path),
+          size: old?.size))
+    }
+    rows = fresh
+    await refreshRemovals()
+    if let selection, !fresh.contains(where: { $0.id == selection }) { self.selection = nil }
+    open()
+    measureAll()
+  }
+
+  private func refreshRemovals() async {
+    gone = await desk.removals().filter { $0.removal.state != .putBack }.map {
+      Gone(removal: $0.removal, isThere: $0.isThere)
+    }
+    if let chosenRemoval, !gone.contains(where: { $0.id == chosenRemoval }) {
+      self.chosenRemoval = nil
+    }
+  }
+
+  private func open() {
+    opening?.cancel()
+    problem = nil
+    canQuit = false
+    guard let inventory, let row = rows?.first(where: { $0.id == selection }) else {
+      detail = nil
+      return
+    }
+    if detail?.finding.application.path != selection { detail = nil }
+    opening = Task { [desk] in
+      let finding = await desk.find(row.application, in: inventory)
+      if Task.isCancelled { return }
+      detail = Detail(finding)
+      for item in finding.items {
+        let measure = await size(of: item)
+        if Task.isCancelled { return }
+        detail?.sizes[item.path] = measure
+      }
+    }
+  }
+
+  private func size(of item: Item) async -> Measure {
+    // Looking into the container of another program makes macOS ask for permission.
+    if !hasFullAccess, [.container, .sharedContainer].contains(item.kind) {
+      return Measure(unread: 1)
+    }
+    return await desk.measure(item.path)
+  }
+
+  /// One after the other, so that the Mac stays free for its user.
+  private func measureAll() {
+    guard let inventory else { return }
+    let applications = (rows ?? []).filter { $0.size == nil }.map(\.application)
+    measuring = Task { [desk] in
+      for application in applications {
+        let finding = await desk.find(application, in: inventory)
+        var whole = Measure()
+        for item in finding.items where item.standing == .chosen || item.kind == .application {
+          if Task.isCancelled { return }
+          whole = whole + (await size(of: item))
+        }
+        if Task.isCancelled { return }
+        if let index = rows?.firstIndex(where: { $0.id == application.path }) {
+          rows?[index].size = whole
+        }
+      }
+    }
+  }
+
+  // MARK: Choosing
+
+  package func isChosen(_ item: Item) -> Bool { detail?.isChosen.contains(item.path) == true }
+
+  package func choose(_ item: Item, _ isOn: Bool) {
+    guard !isBusy else { return }
+    if case .kept = item.standing { return }
+    if isOn { detail?.isChosen.insert(item.path) } else { detail?.isChosen.remove(item.path) }
+  }
+
+  // MARK: Doing
+
+  package func remove() async {
+    guard canRemove, let detail else { return }
+    let application = detail.finding.application
+    measuring?.cancel()
+    work = "Moving to the Trash"
+    problem = nil
+    canQuit = false
+    do {
+      let removal = try await desk.remove(application, confirmed: detail.confirmed)
+      work = nil
+      selection = nil
+      await refresh()
+      page = .removed
+      chosenRemoval = removal.id
+    } catch {
+      work = nil
+      await refresh()
+      report(error)
+    }
+  }
+
+  package func quit() async {
+    guard let application = detail?.finding.application, !isBusy else { return }
+    work = "Quitting"
+    problem = nil
+    canQuit = false
+    let isDone = await desk.quit(application)
+    work = nil
+    if !isDone {
+      problem = "\(Words.plain(application.name)) did not quit"
+      canQuit = true
+    }
+  }
+
+  package func putBack() async {
+    guard canPutBack, let removal else { return }
+    work = "Putting back"
+    problem = nil
+    do {
+      let done = try await desk.putBack(removal.removal)
+      work = nil
+      await refresh()
+      page = .applications
+      selection = done.entries.first { $0.kind == .application }?.path
+    } catch {
+      work = nil
+      await refreshRemovals()
+      report(error)
+    }
+  }
+
+  private func report(_ error: any Error) {
+    opening?.cancel()
+    let text = "\(error)"
+    problem = text.prefix(1).uppercased() + text.dropFirst()
+    if case .running = error as? Refusal { canQuit = true }
+  }
+
+  package func icon(of path: String) -> NSImage { desk.icon(of: path) }
+  package func reveal(_ path: String) { desk.reveal(path) }
+  package func openAccessSettings() { desk.openAccessSettings() }
+}

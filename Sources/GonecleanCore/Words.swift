@@ -1,5 +1,5 @@
 import Foundation
-import GonecleanFiles
+package import GonecleanFiles
 
 /// Everything that is shown to people goes through here.
 package enum Words {
@@ -31,6 +31,12 @@ package enum Words {
     if unit == 0 || value >= 99.95 { return "\(Int(value.rounded())) \(units[unit])" }
     let tenths = Int((value * 10).rounded())
     return "\(tenths / 10).\(tenths % 10) \(units[unit])"
+  }
+
+  /// A plus means that something in it could not be read.
+  package static func size(_ measure: Measure) -> String {
+    if measure.unread == 0 { return size(measure.bytes) }
+    return measure.bytes == 0 ? "Not known" : "\(size(measure.bytes))+"
   }
 
   package static func count(_ things: Int) -> String {

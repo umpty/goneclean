@@ -16,6 +16,13 @@ package struct Removal: Codable, Sendable, Identifiable {
     package let identity: FileIdentity
     /// The job of launchd that ran, so that it is started again.
     package var job: String?
+
+    package init(path: String, kind: Kind, identity: FileIdentity, job: String?) {
+      self.path = path
+      self.kind = kind
+      self.identity = identity
+      self.job = job
+    }
   }
 
   package static let format = 1
@@ -31,6 +38,22 @@ package struct Removal: Codable, Sendable, Identifiable {
   /// The folder that holds everything. In it each thing has its whole old path.
   package var folder: String
   package var folderIdentity: FileIdentity
+
+  package init(
+    format: Int, id: UUID, date: Date, name: String, identifier: String?, version: String?,
+    state: State, entries: [Entry], folder: String, folderIdentity: FileIdentity
+  ) {
+    self.format = format
+    self.id = id
+    self.date = date
+    self.name = name
+    self.identifier = identifier
+    self.version = version
+    self.state = state
+    self.entries = entries
+    self.folder = folder
+    self.folderIdentity = folderIdentity
+  }
 
   /// Enough of the identifier to type.
   package var shortName: String { String(id.uuidString.lowercased().prefix(8)) }
