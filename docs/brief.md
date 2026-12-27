@@ -17,13 +17,13 @@ People who try many applications on their Mac, and want each of them gone comple
 
 ## Prior art
 
-Read are their pages and reports, not their code.
+Read are their pages and reports, not their code. Pearcleaner ran on macOS 27.3 with three applications that were made up: Draft (`org.example.draft`), Draftsman (`org.example.draftsman`) and Draft Pro (`org.example.draft.pro`).
 
 | Tool | Used or read | Gets right | Gets wrong | We take |
 |---|---|---|---|---|
 | The Finder | Used | Everything goes to the Trash | Leaves everything but the application | The Trash |
-| PureMac (MIT) | Read | Free, many places, containers and teams | A cleaner of caches of everything next to it | Nothing |
-| Pearcleaner | Read | Finds much, also leftovers | Matches names too, so it can show the folder of another program | Leftovers |
+| PureMac 3.6 (MIT) | Read | Free, many places, containers and teams, the Trash | Its page calls the matching heuristic, with names of companies and parts of paths | Nothing |
+| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro, and `uninstall-all` takes all that it lists | Leftovers |
 | AppCleaner | Read | Small, shows a list first | Matches names too | The list before the removal |
 
 ## What makes this one worth using
