@@ -68,6 +68,8 @@ package enum Words {
     }
   }
 
+  package static let documents = "has documents in it"
+
   package static func names(_ names: [String]) -> String {
     names.count > 3
       ? "\(names.prefix(2).joined(separator: ", ")) and \(names.count - 2) more"

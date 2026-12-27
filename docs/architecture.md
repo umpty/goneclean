@@ -2,24 +2,29 @@
 
 ## Context
 
-goneclean reads the folders for applications and the libraries of one user and of the Mac. It asks the Security framework about signatures and Spotlight about applications in other places. It opens no network connection.
+goneclean reads the folders for applications and the libraries of one user and of the Mac, and moves things from there to the Trash and back. It asks the Security framework about signatures, Spotlight about applications in other places, and launchd about jobs. It opens no network connection.
 
 ## Components
 
 | Component | Responsible for | May depend on |
 |---|---|---|
 | `GonecleanFiles` | Folders that are held open, identities and sizes. The only part with unsafe calls of the system | Foundation |
-| `GonecleanCore` | `Identifier`, `Application`, `Inventory`, `Finder`, and the words of every message. It decides what belongs to whom | `GonecleanFiles` |
-| `GonecleanSystem` | Signatures, Spotlight and other answers of macOS | `GonecleanCore` |
-| `GonecleanApp` | The command | All |
+| `GonecleanCore` | `Identifier`, `Application`, `Inventory`, `Finder` and `LeftoverFinder` decide what belongs to whom. `Remover` moves it and puts it back. `Words` has every message | `GonecleanFiles` |
+| `GonecleanInterface` | The window. `Model` holds what is shown and chosen, and reaches the Mac only through the protocol `Desk` | `GonecleanCore`, SwiftUI |
+| `GonecleanSystem` | Signatures, Spotlight, launchd, the Trash, and `SystemDesk` | `GonecleanCore`, `GonecleanInterface` |
+| `GonecleanApp` | The command, and the start of the window when the Finder opened it | All |
 
 ## Concurrency
 
-Applications are read at the same time in a task group, one task each. Everything else is one after the other.
+The main actor owns what the window shows. Reading, measuring and moving run beside it, and only one removal or return at a time. Applications are read at the same time in a task group, one task each.
 
 ## Data
 
-Every removal is a file in `~/Library/Application Support/goneclean/removals`: JSON with a `format` number. One of a newer version is refused.
+| What | Where | Format |
+|---|---|---|
+| Every removal | `~/Library/Application Support/goneclean/removals/<UUID>.json` | JSON with a `format` number. One of a newer version is refused |
+| The same record | `goneclean.json` in the folder in the Trash | To understand the folder without goneclean |
+| What is moving at this moment | `~/Library/Application Support/goneclean/removing/<UUID>` | Empty after each removal |
 
 ## Flows
 
@@ -34,12 +39,27 @@ A name belongs to the application with the longest identifier that fits. A group
 
 A job of launchd belongs to the application when the program that it starts lies inside of it, or when it has its label and starts nothing of another application.
 
+**Removing.** Everything that can be known is checked before the first change, and a dry run checks the same: the obstacle, the running programs, the disk, the rights, and that each thing is still the one that was shown, by its number on the disk and the moment it was made.
+
+1. The record is written with the state `moving`.
+2. Agents of launchd are ended. Each thing is renamed into one folder, under its whole old path, the application last. A rename on the same disk keeps rights, attributes and times, and never copies.
+3. After each rename it is checked that the right thing arrived.
+4. The folder goes to the Trash with the call of macOS for that, and the record gets the state `removed`.
+
+When a step fails, everything goes back. When that fails too, or the Mac loses its power, the record says what was meant, and putting back finishes it.
+
+**Putting back.** The folder is found by its number on the disk. Everything has to be in it, and every old place has to be free, before the first thing moves. Then settings are read again by macOS, the application is registered and agents are started.
+
+**Leftovers.** The same places, but only names of at least three words that no application claims, that macOS knows no program for, and that are not of Apple. They are never removed all at once.
+
 ## Threats
 
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
 | Data of other programs | `Info.plist` and signature of an application | Whoever made it writes what he wants | An identifier or a group of somebody else | Strict form, the signature has to agree, a group without a valid signature is only offered |
 | Everything of the user | Names in the libraries | Every program can write there | Links and steps up that lead elsewhere | `O_NOFOLLOW_ANY`, single names only, a fixed list of folders |
+| Everything of the user | The moment between the list and the removal | Other programs run on | Something else, or a link, is in the place now | Folders are held open, identity is compared before and after, `RENAME_EXCL` and `RENAME_NOFOLLOW_ANY` |
+| Everything of the user | The record of a removal | Every program of the user can change it | Things are put where they do not belong | Whole paths only, identity, and nothing is ever replaced |
 | The person who reads the list | Names of files | Every program chooses its own | Line breaks, escape codes, invisible or reversing characters | `Words.plain` writes them out |
 | The program | Property lists | Every program can write there | Endless files, pipes | A limit, and only plain files |
 
@@ -52,3 +72,10 @@ macOS 15, 26 and 27, on Apple silicon and Intel.
 | Budget | Target | Measured by |
 |---|---|---|
 | Everything of one application, with 150 applications installed | under 3 s | `time goneclean show` |
+| Processor of the window when idle for 30 s | under 0.1 s | `live/run.sh` |
+| Memory of the window | under 150 MB | `live/run.sh` |
+| Disk image | under 5 MB | `make bundle` |
+
+## Design tokens
+
+`Sources/GonecleanInterface/Theme.swift`. Colours and controls are those of the system.

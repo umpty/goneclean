@@ -25,8 +25,11 @@ package struct SystemSurroundings: Surroundings {
         (path as NSString).deletingLastPathComponent, (path as NSString).lastPathComponent
       )
       let trash = try Folder(layout.home).making(".Trash")
-      try Folder(parent).move(name, to: trash, as: name)
-      return "\(trash.path)/\(name)"
+      // The Finder gives a second thing with the same name a number too.
+      let isTaken = (try? trash.identity(of: name)) != nil
+      let new = isTaken ? "\(name) \(UUID().uuidString.prefix(4))" : name
+      try Folder(parent).move(name, to: trash, as: new)
+      return "\(trash.path)/\(new)"
     }
     var result: NSURL?
     // SAFETY: the result belongs to this call.

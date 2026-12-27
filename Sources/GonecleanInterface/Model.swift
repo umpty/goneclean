@@ -35,7 +35,7 @@ package final class Model {
 
     init(_ items: [Item], chosen standing: Item.Standing) {
       self.items = items
-      isChosen = Set(items.filter { $0.standing == standing }.map(\.path))
+      isChosen = Set(items.filter { $0.standing == standing && !$0.hasDocuments }.map(\.path))
     }
 
     package var confirmed: [Item] { items.filter { isChosen.contains($0.path) } }

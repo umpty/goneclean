@@ -14,6 +14,9 @@ struct Leftovers: AsyncParsableCommand {
   @Option(name: .customLong("remove"), help: "Move what has this identifier to the Trash.")
   var removed: String?
 
+  @Option(name: .customLong("with"), help: "A path that has documents in it and goes too.")
+  var added: [String] = []
+
   @Flag(name: [.customShort("n"), .long], help: "Check everything and change nothing.")
   var dryRun = false
 
@@ -62,7 +65,9 @@ struct Leftovers: AsyncParsableCommand {
     var lines = [leftover.name + maker]
     for item in leftover.items {
       let note =
-        if case .kept(let reason) = item.standing { "  (\(Words.reason(reason)))" } else { "" }
+        if case .kept(let reason) = item.standing {
+          "  (\(Words.reason(reason)))"
+        } else if item.hasDocuments { "  (\(Words.documents), stays)" } else { "" }
       lines.append("  \(Words.place(item.path, home: scene.layout.home))\(note)")
     }
     return lines.joined(separator: "\n")
@@ -73,7 +78,12 @@ struct Leftovers: AsyncParsableCommand {
     else { throw Failure(text: "nothing of \(Words.plain(word)) is left behind") }
     let remover = Remover(
       layout: scene.layout, surroundings: SystemSurroundings(layout: scene.layout))
-    let items = leftover.items.filter { $0.standing == .offered }
+    let items = leftover.items.filter {
+      $0.standing == .offered && (!$0.hasDocuments || added.contains($0.path))
+    }
+    for path in added where !items.contains(where: { $0.path == path }) {
+      throw Refusal.notInList(path)
+    }
     try Output.write(text(leftover, scene))
     try remover.check(leftover, items)
     if dryRun {

@@ -197,6 +197,20 @@ struct CommandTests {
     #expect(FileManager.default.fileExists(atPath: cache))
   }
 
+  @Test func leavesDocumentsUnlessTheyAreNamed() throws {
+    let root = try Root()
+    try root.write("home/Library/Containers/org.gone.app/Data/Documents/novel", "mine")
+    try root.write("home/Library/Caches/org.gone.app/data", "old")
+    let container = "\(root.path)/home/Library/Containers/org.gone.app".real
+    #expect(try goneclean("leftovers", root: root.path).output.contains("(has documents in it"))
+    let first = try goneclean("leftovers", "--remove", "org.gone.app", "--yes", root: root.path)
+    #expect(
+      first.output.contains("Moved 1 thing") && FileManager.default.fileExists(atPath: container))
+    let second = try goneclean(
+      "leftovers", "--remove", "org.gone.app", "--yes", "--with", container, root: root.path)
+    #expect(second.status == 0 && !FileManager.default.fileExists(atPath: container))
+  }
+
   @Test func doesNotRemoveWithoutAnAnswer() throws {
     let root = try Root()
     let answer = try goneclean("remove", "Writer", root: root.path)
@@ -224,4 +238,9 @@ struct CommandTests {
     #expect(try goneclean("put-back", root: root.path).status == 0)
     #expect(try files(root).filter { !$0.key.hasPrefix("home/.Trash") } == before)
   }
+}
+
+extension String {
+  /// The temporary folder of macOS is behind a link.
+  fileprivate var real: String { hasPrefix("/var/") ? "/private\(self)" : self }
 }

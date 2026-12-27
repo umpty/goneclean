@@ -47,6 +47,7 @@ package struct LeftoverFinder: Sendable {
     let path: String
     let kind: Kind
     let identity: FileIdentity
+    let hasDocuments: Bool
   }
 
   package struct Result: Sendable {
@@ -82,7 +83,9 @@ package struct LeftoverFinder: Sendable {
         candidates.append(
           Candidate(
             identifier: identifier.bare, path: "\(path)/\(name)", kind: place.kind,
-            identity: identity))
+            identity: identity,
+            hasDocuments: place.kind == .container && readsContainers
+              && Container.hasDocuments(name, in: folder)))
       }
     }
     // The shortest identifier stands for the application, and those below it for its parts.
@@ -111,7 +114,7 @@ package struct LeftoverFinder: Sendable {
           return Item(
             path: candidate.path, kind: candidate.kind, identity: candidate.identity,
             standing: syncs && isStore ? .kept(.syncs) : .offered,
-            evidence: candidate.identifier.text)
+            evidence: candidate.identifier.text, hasDocuments: candidate.hasDocuments)
         },
         ofSameMaker: identifier.maker.map { maker in
           inventory.applications.filter { $0.identifier?.folded.hasPrefix(maker) == true }.map(

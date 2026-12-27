@@ -27,10 +27,14 @@ package struct Item: Sendable {
   package let standing: Standing
   /// What it was found by.
   package let evidence: String
+  /// Whether somebody may have made documents in it, so that it only goes when he says so.
+  package let hasDocuments: Bool
 
   package init(
-    path: String, kind: Kind, identity: FileIdentity, standing: Standing, evidence: String
+    path: String, kind: Kind, identity: FileIdentity, standing: Standing, evidence: String,
+    hasDocuments: Bool = false
   ) {
+    self.hasDocuments = hasDocuments
     self.path = path
     self.kind = kind
     self.identity = identity
@@ -152,12 +156,15 @@ package struct Finder: Sendable {
             if !error.isMissing { unseen.append(error) }
             continue
           }
+          var standing = standing(
+            match, evidence, place.kind, identity, application, isOfEverybody: isOfEverybody)
+          let hasDocuments =
+            place.kind == .container && readsContainers && Container.hasDocuments(entry, in: folder)
+          if hasDocuments, standing == .chosen { standing = .offered }
           items.append(
             Item(
-              path: "\(path)/\(entry)", kind: place.kind, identity: identity,
-              standing: standing(
-                match, evidence, place.kind, identity, application, isOfEverybody: isOfEverybody),
-              evidence: evidence))
+              path: "\(path)/\(entry)", kind: place.kind, identity: identity, standing: standing,
+              evidence: evidence, hasDocuments: hasDocuments))
         }
       }
     }

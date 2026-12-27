@@ -159,6 +159,8 @@ private struct Group: View {
       if case .kept(let reason) = item.standing {
         Text(Words.plain(Words.reason(reason))).foregroundStyle(Color.quiet).lineLimit(1)
           .layoutPriority(1)
+      } else if item.hasDocuments {
+        Text(Words.documents).foregroundStyle(Color.quiet).lineLimit(1).layoutPriority(1)
       }
       Text(size(item)).monospacedDigit().foregroundStyle(Color.quiet)
         .frame(width: Theme.Size.sizeColumn, alignment: .trailing)

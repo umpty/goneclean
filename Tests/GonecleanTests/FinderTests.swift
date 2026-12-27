@@ -234,6 +234,16 @@ struct FinderTests {
     #expect(blind.items.count == 1 && blind.unseen.count == 2)
   }
 
+  @Test func onlyOffersAContainerWithDocuments() async throws {
+    let stage = try Stage()
+    try stage.bundle("Applications/Writer.app", "org.example.writer")
+    try stage.file("\(library)/Containers/org.example.writer/Data/Documents/.DS_Store")
+    #expect(try await stage.find("Writer").items.last?.standing == .chosen)
+    try stage.file("\(library)/Containers/org.example.writer/Data/Documents/novel")
+    let item = try #require(try await stage.find("Writer").items.last)
+    #expect(item.standing == .offered && item.hasDocuments)
+  }
+
   @Test func followsNoLink() async throws {
     let stage = try Stage()
     try stage.bundle("Applications/Writer.app", "org.example.writer")
