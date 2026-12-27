@@ -102,7 +102,8 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
     case .obstacle(let obstacle): Words.obstacle(obstacle)
     case .running(let names): "\(list(names)) still runs, quit it first"
     case .notInList(let path): "\(Words.plain(path)) is not in the list of what may go"
-    case .changed(let path): "\(Words.plain(path)) changed since the list was made. Nothing was changed"
+    case .changed(let path):
+      "\(Words.plain(path)) changed since the list was made. Nothing was changed"
     case .otherDisk(let path): "\(Words.plain(path)) is on another disk"
     case .needsAdministrator(let path): "\(Words.plain(path)) belongs to an administrator"
     case .nothingChosen: "nothing is chosen"
