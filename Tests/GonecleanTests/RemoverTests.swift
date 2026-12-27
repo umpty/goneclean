@@ -199,6 +199,21 @@ struct RemoverTests {
     #expect(throws: Refusal.nothingChosen) { try remover.remove(finding, confirmed: []) }
   }
 
+  @Test func refusesWhatIsOnAnotherDisk() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let real = try #require(finding.items.first)
+    let far = Item(
+      path: real.path, kind: real.kind,
+      identity: FileIdentity(
+        device: real.identity.device + 1, number: 1, born: 1, kind: .folder, owner: getuid()),
+      standing: .chosen, evidence: "x")
+    let other = Finding(
+      application: finding.application, items: [far], sameName: [], unseen: [], obstacle: nil)
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.otherDisk(real.path)) { try remover.remove(other, confirmed: [far]) }
+  }
+
   @Test func waitsForAProgramThatRuns() async throws {
     let stage = try writer()
     let finding = try await stage.find("Writer")
