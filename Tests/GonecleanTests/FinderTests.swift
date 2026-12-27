@@ -215,6 +215,35 @@ struct FinderTests {
       ])
   }
 
+  @Test func readsWhoseContainerANumberIs() async throws {
+    let stage = try Stage()
+    try stage.bundle("Applications/Writer.app", "org.example.writer")
+    let folder = "\(library)/Containers"
+    let numbers = ["0A1B2C3D-0000-1111-2222-333344445555", "0A1B2C3D-0000-1111-2222-333344446666"]
+    for (number, identifier) in zip(numbers, ["org.example.writer", "org.other.app"]) {
+      try stage.list(
+        "\(folder)/\(number)/.com.apple.containermanagerd.metadata.plist",
+        ["MCMMetadataIdentifier": identifier])
+    }
+    let inventory = await stage.inventory()
+    let finding = try await stage.find("Writer")
+    #expect(finding.items.dropFirst().map(\.path) == ["\(stage.root)/\(folder)/\(numbers[0])"])
+    let blind = Finder(
+      layout: stage.layout, inventory: inventory, itself: "x", readsContainers: false
+    ).find(finding.application)
+    #expect(blind.items.count == 1 && blind.unseen.count == 2)
+  }
+
+  @Test func onlyOffersAContainerWithDocuments() async throws {
+    let stage = try Stage()
+    try stage.bundle("Applications/Writer.app", "org.example.writer")
+    try stage.file("\(library)/Containers/org.example.writer/Data/Documents/.DS_Store")
+    #expect(try await stage.find("Writer").items.last?.standing == .chosen)
+    try stage.file("\(library)/Containers/org.example.writer/Data/Documents/novel")
+    let item = try #require(try await stage.find("Writer").items.last)
+    #expect(item.standing == .offered && item.hasDocuments)
+  }
+
   @Test func followsNoLink() async throws {
     let stage = try Stage()
     try stage.bundle("Applications/Writer.app", "org.example.writer")
@@ -283,14 +312,31 @@ struct FinderTests {
       ])
   }
 
-  @Test func leavesWhatNeedsAnAdministrator() async throws {
+  @Test func saysWhatNeedsAnAdministrator() async throws {
     let stage = try Stage()
     try stage.bundle("Applications/Writer.app", "org.example.writer")
     try stage.file("Library/Application Support/org.example.writer/x")
     try stage.file("Library/PrivilegedHelperTools/org.example.writer")
+    let closed = "\(stage.root)/Library/PrivilegedHelperTools"
+    #expect(unsafe chmod(closed, 0o500) == 0)
+    defer { unsafe chmod(closed, 0o700) }
     let finding = try await stage.find("Writer")
-    #expect(
-      finding.items.dropFirst().map(\.standing) == [.kept(.administrator), .kept(.administrator)])
+    #expect(finding.items.allSatisfy { $0.standing == .chosen })
+    #expect(finding.items.map(\.needsAdministrator) == [false, false, true])
+  }
+
+  @Test func leavesContainersWithoutFullAccess() async throws {
+    let stage = try Stage()
+    try stage.bundle(
+      "Applications/Writer.app", "org.example.writer",
+      trusted("org.example.writer", groups: ["group.org.example"]))
+    try stage.file("\(library)/Containers/org.example.writer/Data/x")
+    try stage.file("\(library)/Group Containers/group.org.example/x")
+    let inventory = await stage.inventory()
+    let blind = Finder(
+      layout: stage.layout, inventory: inventory, itself: "x", readsContainers: false)
+    let finding = blind.find(inventory.applications[0])
+    #expect(finding.items.map(\.standing) == [.chosen, .kept(.access), .kept(.access)])
   }
 
   @Test func takesTheReceiptOfHomebrewAlong() async throws {

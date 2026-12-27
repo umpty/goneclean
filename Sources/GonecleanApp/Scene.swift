@@ -30,7 +30,9 @@ struct Scene {
       layout, signatures: CodeSignatures(), elsewhere: facts.applicationsElsewhere())
     return Scene(
       layout: layout, facts: facts, inventory: inventory,
-      finder: Finder(layout: layout, inventory: inventory, itself: Program.identifier))
+      finder: Finder(
+        layout: layout, inventory: inventory, itself: Program.identifier,
+        readsContainers: facts.hasFullAccess()))
   }
 
   private static func real(_ path: String) throws -> String {
@@ -52,5 +54,12 @@ struct Scene {
         text: "more than one application is called \(Words.plain(word)), give the path:\n"
           + paths.map { "  \(Words.plain($0))" }.joined(separator: "\n"))
     }
+  }
+
+  func leftovers() -> LeftoverFinder.Result {
+    LeftoverFinder(
+      layout: layout, inventory: inventory, readsContainers: facts.hasFullAccess(),
+      isKnown: facts.knows
+    ).find()
   }
 }

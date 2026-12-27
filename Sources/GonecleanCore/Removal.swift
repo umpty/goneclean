@@ -16,6 +16,18 @@ package struct Removal: Codable, Sendable, Identifiable {
     package let identity: FileIdentity
     /// The job of launchd that ran, so that it is started again.
     package var job: String?
+
+    package init(path: String, kind: Kind, identity: FileIdentity, job: String?) {
+      self.path = path
+      self.kind = kind
+      self.identity = identity
+      self.job = job
+    }
+
+    /// The way into a folder, under the whole old path.
+    func leaving(to folder: String) -> Move {
+      Move(from: path, to: folder + path, identity: identity)
+    }
   }
 
   package static let format = 1
@@ -31,6 +43,22 @@ package struct Removal: Codable, Sendable, Identifiable {
   /// The folder that holds everything. In it each thing has its whole old path.
   package var folder: String
   package var folderIdentity: FileIdentity
+
+  package init(
+    format: Int, id: UUID, date: Date, name: String, identifier: String?, version: String?,
+    state: State, entries: [Entry], folder: String, folderIdentity: FileIdentity
+  ) {
+    self.format = format
+    self.id = id
+    self.date = date
+    self.name = name
+    self.identifier = identifier
+    self.version = version
+    self.state = state
+    self.entries = entries
+    self.folder = folder
+    self.folderIdentity = folderIdentity
+  }
 
   /// Enough of the identifier to type.
   package var shortName: String { String(id.uuidString.lowercased().prefix(8)) }
@@ -70,11 +98,15 @@ package protocol Surroundings: Sendable {
   func trash(_ path: String) throws -> String
   /// Ends a job of launchd, and says whether it was there.
   func end(job label: String) -> Bool
+  /// The process of a job of launchd, while it runs.
+  func process(ofJob label: String) -> Int32?
   /// Starts a job of launchd again.
   func start(jobAt path: String) -> Bool
   /// Tells macOS that settings on the disk are not the ones that it remembers.
   func forgetSettings()
   func register(_ application: String)
+  /// Asks for the password of an administrator, for exactly these moves.
+  func moveAsAdministrator(_ errand: Errand) throws
 }
 
 /// Why nothing was removed or put back.
@@ -84,7 +116,7 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
   case notInList(String)
   case changed(String)
   case otherDisk(String)
-  case needsAdministrator(String)
+  case noAdministrator
   case nothingChosen
   case failed(String)
   /// It failed, and not everything could be moved back. The removal is remembered and can be put back later.
@@ -105,7 +137,7 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
     case .changed(let path):
       "\(Words.plain(path)) changed since the list was made. Nothing was changed"
     case .otherDisk(let path): "\(Words.plain(path)) is on another disk"
-    case .needsAdministrator(let path): "\(Words.plain(path)) belongs to an administrator"
+    case .noAdministrator: "no administrator allowed it. Nothing was changed"
     case .nothingChosen: "nothing is chosen"
     case .failed(let text): "\(Words.plain(text)). Nothing was changed"
     case .stuck(let text, let id):

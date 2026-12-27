@@ -47,7 +47,7 @@ struct Remove: AsyncParsableCommand {
       finding, chosen: Set(items.map(\.path)), hasFullAccess: scene.facts.hasFullAccess())
     try Output.write(report.text(home: scene.layout.home))
     if quit, !dryRun, !surroundings.programs(inside: finding.application.path).isEmpty {
-      guard await surroundings.quit(finding.application.path, within: Self.patience) else {
+      guard await surroundings.quit(finding.application, within: Self.patience) else {
         throw Failure(text: "\(Words.plain(finding.application.name)) did not quit")
       }
     }
@@ -56,12 +56,7 @@ struct Remove: AsyncParsableCommand {
       Output.diagnose("goneclean: nothing was changed")
       return
     }
-    if !yes {
-      Output.ask("\nMove \(Words.count(items.count)) to the Trash? [y/N] ")
-      guard let answer = readLine(), ["y", "yes"].contains(answer.lowercased()) else {
-        throw Failure(text: "nothing was changed")
-      }
-    }
+    if !yes { try Output.confirm("\nMove \(Words.count(items.count)) to the Trash? [y/N] ") }
     // Somebody may have thought about it for an hour.
     let now = try await Scene.read(isSilent: true)
     let fresh = now.finder.find(try now.application(finding.application.path))
@@ -69,6 +64,10 @@ struct Remove: AsyncParsableCommand {
     try Output.write(
       "\nMoved \(Words.count(items.count)) to the Trash. To undo: goneclean put-back \(removal.shortName)"
     )
+    for item in fresh.items where item.standing == .kept(.access) {
+      let place = Words.place(item.path, home: scene.layout.home)
+      Output.diagnose("goneclean: stays: \(place), \(Words.reason(.access))")
+    }
     for path in remover.remaining(of: removal) {
       Output.diagnose("goneclean: something made \(Words.plain(path)) again")
     }

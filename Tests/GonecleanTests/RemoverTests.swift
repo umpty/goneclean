@@ -12,12 +12,17 @@ private final class Around: Surroundings {
   let running: [RunningProgram]
   let beforeTrash: (@Sendable (String) throws -> Void)?
   let calls = Mutex<[String]>([])
+  /// Folders that only an administrator may change, or nothing when he says no.
+  let closed: [String]?
+  let layout: Layout
 
   init(
-    _ stage: Stage, running: [RunningProgram] = [],
+    _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
+    layout = stage.layout
+    self.closed = closed
     self.running = running
     self.beforeTrash = beforeTrash
   }
@@ -38,12 +43,22 @@ private final class Around: Surroundings {
     note("end \(label)")
     return true
   }
+  func process(ofJob label: String) -> Int32? { label == "org.example.job" ? 3 : nil }
   func start(jobAt path: String) -> Bool {
     note("start \((path as NSString).lastPathComponent)")
     return true
   }
   func forgetSettings() { note("forget") }
   func register(_ application: String) { note("register") }
+
+  func moveAsAdministrator(_ errand: Errand) throws {
+    note("administrator \(errand.moves.count)")
+    guard let closed else { throw Refusal.noAdministrator }
+    try errand.check(layout)
+    for path in closed { _ = unsafe chmod(path, 0o700) }
+    defer { for path in closed { _ = unsafe chmod(path, 0o500) } }
+    try errand.carryOut(end: { _ in false }, start: { _ in })
+  }
 }
 
 struct RemoverTests {
@@ -133,6 +148,34 @@ struct RemoverTests {
     #expect(remover.removals().all.isEmpty)
   }
 
+  @Test func refusesANewFolderAtTheOldPlace() async throws {
+    let stage = try writer()
+    let shown = try await stage.find("Writer")
+    let cache = "\(stage.root)/\(library)/Caches/org.example.writer"
+    try FileManager.default.moveItem(atPath: cache, toPath: "\(stage.root)/away")
+    try stage.file("\(library)/Caches/org.example.writer/new")
+    let fresh = try await stage.find("Writer")
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.changed(cache)) { try remover.check(fresh, chosen(shown)) }
+  }
+
+  @Test(arguments: [
+    ("System/Applications/Chess.app", "com.apple.Chess", Finding.Obstacle.ofMacOS),
+    ("Applications/goneclean.app", "io.github.umpty.goneclean", .itself),
+  ])
+  func neverRemovesMacOSOrItself(_ path: String, _ identifier: String, _ obstacle: Finding.Obstacle)
+    async throws
+  {
+    let stage = try Stage()
+    try stage.bundle(path, identifier)
+    let finding = try await stage.find(identifier)
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.obstacle(obstacle)) {
+      try remover.remove(finding, confirmed: finding.items)
+    }
+    #expect(FileManager.default.fileExists(atPath: "\(stage.root)/\(path)"))
+  }
+
   @Test func followsNoFolderThatBecameALink() async throws {
     let stage = try writer()
     try stage.file("home/Documents/org.example.writer/letter")
@@ -148,13 +191,28 @@ struct RemoverTests {
 
   @Test func refusesWhatStays() async throws {
     let stage = try writer()
-    try stage.file("Library/Caches/org.example.writer/x")
+    try stage.link("\(library)/Logs/org.example.writer", to: "/tmp")
     let finding = try await stage.find("Writer")
     let remover = Remover(layout: stage.layout, surroundings: Around(stage))
-    #expect(throws: Refusal.notInList("\(stage.root)/Library/Caches/org.example.writer")) {
+    #expect(throws: Refusal.notInList("\(stage.root)/\(library)/Logs/org.example.writer")) {
       try remover.remove(finding, confirmed: finding.items)
     }
     #expect(throws: Refusal.nothingChosen) { try remover.remove(finding, confirmed: []) }
+  }
+
+  @Test func refusesWhatIsOnAnotherDisk() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let real = try #require(finding.items.first)
+    let far = Item(
+      path: real.path, kind: real.kind,
+      identity: FileIdentity(
+        device: real.identity.device + 1, number: 1, born: 1, kind: .folder, owner: getuid()),
+      standing: .chosen, evidence: "x")
+    let other = Finding(
+      application: finding.application, items: [far], sameName: [], unseen: [], obstacle: nil)
+    let remover = Remover(layout: stage.layout, surroundings: Around(stage))
+    #expect(throws: Refusal.otherDisk(real.path)) { try remover.remove(other, confirmed: [far]) }
   }
 
   @Test func waitsForAProgramThatRuns() async throws {
@@ -167,20 +225,94 @@ struct RemoverTests {
     #expect(throws: Refusal.running(["Writer"])) {
       try busy.remove(finding, confirmed: chosen(finding))
     }
-    let idle = Remover(layout: stage.layout, surroundings: Around(stage, running: [widget]))
+    let agent = RunningProgram(process: 3, path: "/x/Writer.app/Contents/MacOS/helper")
+    let idle = Remover(layout: stage.layout, surroundings: Around(stage, running: [widget, agent]))
+    let without = chosen(finding).filter { $0.kind != .agent }
+    #expect(throws: Refusal.running(["helper"])) { try idle.check(finding, without) }
     #expect(try idle.remove(finding, confirmed: chosen(finding)).state == .removed)
   }
 
-  @Test func refusesWhatItMayNotMove() async throws {
+  @Test func asksAnAdministratorOnlyForWhatNeedsHim() async throws {
     let stage = try writer()
+    let before = try files(stage)
+    let folder = "\(stage.root)/Applications"
+    #expect(unsafe chmod(folder, 0o500) == 0)
+    defer { unsafe chmod(folder, 0o700) }
+    let around = Around(stage, closed: [folder])
+    let remover = Remover(layout: stage.layout, surroundings: around)
     let finding = try await stage.find("Writer")
+    let removal = try remover.remove(finding, confirmed: chosen(finding))
+    #expect(remover.remaining(of: removal).isEmpty)
+    _ = try remover.putBack(removal)
+    #expect(try files(stage) == before)
+    #expect(
+      around.calls.withLock { $0 }.filter { $0.hasPrefix("adm") }
+        == ["administrator 1", "administrator 1"])
+  }
+
+  @Test func changesNothingWhenTheAdministratorSaysNo() async throws {
+    let stage = try writer()
+    let before = try files(stage)
     let folder = "\(stage.root)/Applications"
     #expect(unsafe chmod(folder, 0o500) == 0)
     defer { unsafe chmod(folder, 0o700) }
     let remover = Remover(layout: stage.layout, surroundings: Around(stage))
-    #expect(throws: Refusal.needsAdministrator("\(folder)/Writer.app")) {
-      try remover.check(finding, chosen(finding))
+    let finding = try await stage.find("Writer")
+    #expect(throws: Refusal.noAdministrator) {
+      try remover.remove(finding, confirmed: chosen(finding))
     }
+    #expect(try files(stage) == before)
+    #expect(remover.removals().all.isEmpty)
+  }
+
+  @Test func theAdministratorMovesNothingElse() throws {
+    let stage = try Stage()
+    let root = stage.root
+    let home = stage.layout.home
+    let stageFolder = "\(home)/Library/Application Support/goneclean/removing/X/W"
+    func check(_ from: String, _ to: String, owner: UInt32 = 0) throws {
+      let identity = FileIdentity(device: 1, number: 1, born: 1, kind: .folder, owner: owner)
+      try Errand(home: home, moves: [Move(from: from, to: to, identity: identity)])
+        .check(stage.layout)
+    }
+    let application = "\(root)/Applications/A.app"
+    let daemon = "\(root)/Library/LaunchDaemons/a.plist"
+    try check(application, stageFolder + application, owner: 501)
+    try check(stageFolder + application, application, owner: 501)
+    try check(daemon, stageFolder + daemon)
+    try check("\(home)/.Trash/W\(daemon)", daemon)
+    for (from, to) in [
+      ("/etc/hosts", stageFolder + "/etc/hosts"),
+      (daemon, "/tmp/x\(daemon)"),
+      (application, stageFolder + daemon),
+      ("\(home)/.Trash/W\(application)", daemon),
+      ("\(home)/.Trash/../../evil\(daemon)", daemon),
+      ("\(home)/Documents/x", stageFolder + "\(home)/Documents/x"),
+      ("\(root)/Library/LaunchDaemons", stageFolder + "\(root)/Library/LaunchDaemons"),
+      (daemon, application),
+    ] {
+      #expect(throws: Errand.Problem.self) { try check(from, to) }
+    }
+    #expect(throws: Errand.Problem.notAllowed(daemon)) {
+      try check("\(home)/.Trash/W\(daemon)", daemon, owner: 501)
+    }
+  }
+
+  @Test func theAdministratorMovesAllOrNothing() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let before = try files(stage)
+    let stageFolder = "\(stage.root)/stage"
+    try stage.file("stage/x")
+    var moves = finding.items.map {
+      Move(from: $0.path, to: stageFolder + $0.path, identity: $0.identity)
+    }
+    moves.append(Move(from: "/none/x", to: stageFolder + "/none/x", identity: moves[0].identity))
+    #expect(throws: (any Error).self) {
+      try Errand(home: stage.layout.home, moves: moves).carryOut(
+        end: { _ in false }, start: { _ in })
+    }
+    #expect(try files(stage).filter { !$0.key.hasPrefix("stage") } == before)
   }
 
   @Test func movesEverythingBackWhenTheTrashFails() async throws {

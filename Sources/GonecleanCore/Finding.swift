@@ -9,7 +9,8 @@ package struct Item: Sendable {
     case syncs
     case ofApple
     case link
-    case administrator
+    /// Only a program with Full Disk Access may move the container of another one.
+    case access
   }
 
   package enum Standing: Equatable, Sendable {
@@ -27,6 +28,23 @@ package struct Item: Sendable {
   package let standing: Standing
   /// What it was found by.
   package let evidence: String
+  /// Whether somebody may have made documents in it, so that it only goes when he says so.
+  package let hasDocuments: Bool
+  /// Whether it only moves with the password of an administrator.
+  package let needsAdministrator: Bool
+
+  package init(
+    path: String, kind: Kind, identity: FileIdentity, standing: Standing, evidence: String,
+    hasDocuments: Bool = false, needsAdministrator: Bool = false
+  ) {
+    self.needsAdministrator = needsAdministrator
+    self.hasDocuments = hasDocuments
+    self.path = path
+    self.kind = kind
+    self.identity = identity
+    self.standing = standing
+    self.evidence = evidence
+  }
 }
 
 /// Everything that was found for one application.
@@ -42,6 +60,17 @@ package struct Finding: Sendable {
   package let sameName: [String]
   package let unseen: [FileProblem]
   package let obstacle: Obstacle?
+
+  package init(
+    application: Application, items: [Item], sameName: [String], unseen: [FileProblem],
+    obstacle: Obstacle?
+  ) {
+    self.application = application
+    self.items = items
+    self.sameName = sameName
+    self.unseen = unseen
+    self.obstacle = obstacle
+  }
 }
 
 /// Finds what belongs to an application. It only reads.
@@ -50,10 +79,15 @@ package struct Finder: Sendable {
   package let inventory: Inventory
   /// The identifier of this program.
   package let itself: String
+  /// Without Full Disk Access, macOS asks its user before a program may look into the container of another one.
+  package let readsContainers: Bool
 
   private static let longestJob = 1 << 20
 
-  package init(layout: Layout, inventory: Inventory, itself: String) {
+  package init(
+    layout: Layout, inventory: Inventory, itself: String, readsContainers: Bool = true
+  ) {
+    self.readsContainers = readsContainers
     self.layout = layout
     self.inventory = inventory
     self.itself = itself
@@ -76,18 +110,20 @@ package struct Finder: Sendable {
 
     let parent = (application.path as NSString).deletingLastPathComponent
     let last = (application.path as NSString).lastPathComponent
-    let identity = try? Folder(parent).identity(of: last)
-    if let identity {
+    let holder = try? Folder(parent)
+    let identity = try? holder?.identity(of: last)
+    if let holder, let identity {
       items.append(
         Item(
           path: application.path, kind: .application, identity: identity,
           standing: identity.kind == .folder ? .chosen : .kept(.link),
-          evidence: application.identifier?.text ?? "its path"))
+          evidence: application.identifier?.text ?? "its path",
+          needsAdministrator: Self.isClosed(last, in: holder, identity)))
     }
 
     let names = Set([application.name.lowercased()])
-    for (library, places, isOfEverybody) in [
-      ("\(layout.home)/Library", Place.ofUser, false), (layout.library, Place.ofEverybody, true),
+    for (library, places) in [
+      ("\(layout.home)/Library", Place.ofUser), (layout.library, Place.ofEverybody),
     ] {
       for place in places {
         let path = "\(library)/\(place.folder)"
@@ -101,11 +137,19 @@ package struct Finder: Sendable {
           continue
         }
         for entry in entries {
-          let found: (Match, String)?
+          var found: (Match, String)?
           if place.forms.contains(where: { if case .job = $0 { true } else { false } }) {
             found = matchJob(entry, in: folder, application, others, &unseen)
           } else {
             found = match(entry, in: place, application, others)
+          }
+          if found == nil, place.kind == .container, Container.isNumbered(entry) {
+            do throws(FileProblem) {
+              let name = try Container.identifier(of: entry, in: folder, mayRead: readsContainers)
+              if let name, let match = self.match(name, application, others) {
+                found = (match, name.text)
+              }
+            } catch { unseen.append(error) }
           }
           guard let (match, evidence) = found else {
             if names.contains(entry.lowercased()), [.data, .cache, .logs].contains(place.kind) {
@@ -118,12 +162,16 @@ package struct Finder: Sendable {
             if !error.isMissing { unseen.append(error) }
             continue
           }
+          var standing = standing(
+            match, evidence, place.kind, identity, application)
+          let hasDocuments =
+            place.kind == .container && readsContainers && Container.hasDocuments(entry, in: folder)
+          if hasDocuments, standing == .chosen { standing = .offered }
           items.append(
             Item(
-              path: "\(path)/\(entry)", kind: place.kind, identity: identity,
-              standing: standing(
-                match, evidence, place.kind, identity, application, isOfEverybody: isOfEverybody),
-              evidence: evidence))
+              path: "\(path)/\(entry)", kind: place.kind, identity: identity, standing: standing,
+              evidence: evidence, hasDocuments: hasDocuments,
+              needsAdministrator: Self.isClosed(entry, in: folder, identity)))
         }
       }
     }
@@ -163,9 +211,13 @@ package struct Finder: Sendable {
     return nil
   }
 
+  static func isClosed(_ name: String, in folder: Folder, _ identity: FileIdentity) -> Bool {
+    !folder.mayChange() || Move.isClosed(name, in: folder, identity)
+  }
+
   private func standing(
     _ match: Match, _ evidence: String, _ kind: Kind, _ identity: FileIdentity,
-    _ application: Application, isOfEverybody: Bool
+    _ application: Application
   ) -> Item.Standing {
     if identity.kind == .link { return .kept(.link) }
     if case .shared(let names) = match { return .kept(.shared(names)) }
@@ -179,7 +231,7 @@ package struct Finder: Sendable {
     if application.syncs, [.data, .container, .sharedContainer].contains(kind) {
       return .kept(.syncs)
     }
-    if isOfEverybody { return .kept(.administrator) }
+    if !readsContainers, [.container, .sharedContainer].contains(kind) { return .kept(.access) }
     if case .below = match { return .offered }
     return .chosen
   }

@@ -219,13 +219,16 @@ package final class Folder: Sendable {
     }
   }
 
-  /// Opens a folder below this one, and makes what is missing of the way for the owner only.
+  /// Opens a folder below this one, and makes what is missing of the way. What a user makes is for him only, and what
+  /// root makes in the library of everybody is not.
   package func making(_ relative: String) throws(FileProblem) -> Folder {
     var folder = self
     for part in relative.split(separator: "/").map(String.init) {
       try folder.check(part)
       // SAFETY: the name ends with zero.
-      if unsafe mkdirat(folder.descriptor, part, 0o700) != 0, errno != EEXIST {
+      if unsafe mkdirat(folder.descriptor, part, getuid() == 0 ? 0o755 : 0o700) != 0,
+        errno != EEXIST
+      {
         throw FileProblem(path: folder.place(part), code: errno)
       }
       folder = try folder.folder(part)

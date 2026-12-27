@@ -30,6 +30,17 @@ package struct Identifier: Hashable, Sendable, CustomStringConvertible {
     folded.hasPrefix("group.com.apple.") || isOfApple || folded.contains(".com.apple.")
   }
 
+  /// Without the team and the word that a group begins with: `TEAM123456.group.org.example` is of `org.example`.
+  package var bare: Identifier {
+    var parts = text.split(separator: ".")[...]
+    let team = parts.first ?? ""
+    if team.utf8.count == 10, team.allSatisfy({ $0.isNumber || $0.isUppercase }) {
+      parts = parts.dropFirst()
+    }
+    if parts.first == "group" { parts = parts.dropFirst() }
+    return Identifier(parts.joined(separator: ".")) ?? self
+  }
+
   /// `org.example.editor.helper` is below `org.example.editor`, and `org.example.editor2` is not.
   package func isBelow(_ other: Identifier) -> Bool {
     folded.hasPrefix(other.folded + ".")

@@ -17,13 +17,13 @@ People who try many applications on their Mac, and want each of them gone comple
 
 ## Prior art
 
-Read are their pages and reports, not their code.
+Read are their pages and reports, not their code. Pearcleaner ran on macOS 27.3 with three applications that were made up: Draft (`org.example.draft`), Draftsman (`org.example.draftsman`) and Draft Pro (`org.example.draft.pro`).
 
 | Tool | Used or read | Gets right | Gets wrong | We take |
 |---|---|---|---|---|
 | The Finder | Used | Everything goes to the Trash | Leaves everything but the application | The Trash |
-| PureMac (MIT) | Read | Free, many places, containers and teams | A cleaner of caches of everything next to it | Nothing |
-| Pearcleaner | Read | Finds much, also leftovers | Matches names too, so it can show the folder of another program | Leftovers |
+| PureMac 3.6 (MIT) | Read | Free, many places, containers and teams, the Trash | Its page calls the matching heuristic, with names of companies and parts of paths | Nothing |
+| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro. By its help, `uninstall-all` takes all related files. That was not tried | Leftovers |
 | AppCleaner | Read | Small, shows a list first | Matches names too | The list before the removal |
 
 ## What makes this one worth using
@@ -31,6 +31,7 @@ Read are their pages and reports, not their code.
 1. Only an identifier counts. What has merely the same name is shown and stays.
 2. It reads what every other application uses, so what is shared stays, and says who shares it.
 3. It says what it did not look at.
+4. Everything comes back in one step, byte for byte, with rights and attributes, or not at all.
 
 ## Stack
 
@@ -44,7 +45,7 @@ In this order, each a slice that works by itself:
 2. Removing it to the Trash, and putting it back.
 3. The window.
 4. Leftovers of applications that are gone.
-5. The applications of macOS, with what is proven to work.
+5. The applications of macOS, with what is [proven to work](architecture.md#applications-of-macos).
 
 ## The worst faults
 

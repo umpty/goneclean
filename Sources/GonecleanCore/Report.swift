@@ -12,6 +12,8 @@ package struct Report: Encodable, Sendable {
     package let standing: String
     package let reason: String?
     package let evidence: String
+    package let hasDocuments: Bool
+    package let needsAdministrator: Bool
   }
 
   package struct Unseen: Encodable, Sendable {
@@ -55,7 +57,8 @@ package struct Report: Encodable, Sendable {
         }
       return Line(
         path: item.path, kind: item.kind, bytes: size.bytes, unread: size.unread,
-        standing: standing, reason: reason, evidence: item.evidence)
+        standing: standing, reason: reason, evidence: item.evidence,
+        hasDocuments: item.hasDocuments, needsAdministrator: item.needsAdministrator)
     }
     sameName = finding.sameName
     unseen = finding.unseen.map { Unseen(path: $0.path, reason: $0.reason) }
@@ -68,11 +71,10 @@ package struct Report: Encodable, Sendable {
 
   package func text(home: String) -> String {
     func short(_ path: String) -> String {
-      Words.plain(path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path)
+      Words.place(path, home: home)
     }
     func size(_ line: Line) -> String {
-      line.unread == 0
-        ? Words.size(line.bytes) : line.bytes == 0 ? "?" : "\(Words.size(line.bytes))+"
+      Words.size(Measure(bytes: line.bytes, unread: line.unread))
     }
     var lines = [
       Words.plain([name, version, identifier].compactMap(\.self).joined(separator: "  "))
@@ -90,7 +92,11 @@ package struct Report: Encodable, Sendable {
       lines += ["", "\(title):"]
       for (line, size) in zip(group, sizes) {
         let space = String(repeating: " ", count: width - size.count)
-        let note = line.reason.map { "  (\(Words.plain($0)))" } ?? ""
+        let notes = [
+          line.reason, line.hasDocuments ? Words.documents : nil,
+          line.needsAdministrator && standing != "kept" ? Words.password : nil,
+        ].compactMap(\.self)
+        let note = notes.isEmpty ? "" : "  (\(Words.plain(notes.joined(separator: ", "))))"
         lines.append("  \(space)\(size)  \(short(line.path))\(note)")
       }
     }

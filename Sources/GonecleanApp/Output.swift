@@ -18,8 +18,12 @@ enum Output {
     try write(String(decoding: encoder.encode(value), as: UTF8.self))
   }
 
-  static func ask(_ text: String) {
-    try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+  /// Goes on only after a clear yes.
+  static func confirm(_ question: String) throws {
+    try? FileHandle.standardError.write(contentsOf: Data(question.utf8))
+    guard let answer = readLine(), ["y", "yes"].contains(answer.lowercased()) else {
+      throw Failure(text: "nothing was changed")
+    }
   }
 
   static func diagnose(_ text: String) {
