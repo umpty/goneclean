@@ -200,32 +200,30 @@ codesign --force --sign - "$work/Of Root.app"
 sudo cp -R "$work/Of Root.app" /Applications/
 sudo mkdir -p "/Library/Application Support/org.example.ofroot" /Library/PrivilegedHelperTools
 echo root | sudo tee "/Library/Application Support/org.example.ofroot/file" > /dev/null
-# The signature of a program in an application counts only there, and macOS does not start a copy of it.
-cp "$work/program" "$work/service"
-codesign --force --sign - --identifier org.example.ofroot.service "$work/service"
-sudo cp "$work/service" /Library/PrivilegedHelperTools/org.example.ofroot.service
-service=/Library/LaunchDaemons/org.example.ofroot.service.plist
+# macOS blocks a program in PrivilegedHelperTools whose name ends in .service
+sudo cp "$work/program" /Library/PrivilegedHelperTools/org.example.ofroot.helper
+service=/Library/LaunchDaemons/org.example.ofroot.helper.plist
 serves() {
   for _ in $(seq 100); do
-    if sudo launchctl print system/org.example.ofroot.service 2> /dev/null | grep -q '^	state = running'; then return 0; fi
+    if sudo launchctl print system/org.example.ofroot.helper 2> /dev/null | grep -q '^	state = running'; then return 0; fi
     sleep 0.2
   done
-  sudo launchctl print system/org.example.ofroot.service >&2 || true
+  sudo launchctl print system/org.example.ofroot.helper >&2 || true
   return 1
 }
 sudo tee "$service" > /dev/null << LIST
-<plist version="1.0"><dict><key>Label</key><string>org.example.ofroot.service</string><key>ProgramArguments</key><array><string>/Library/PrivilegedHelperTools/org.example.ofroot.service</string><string>wait</string></array><key>RunAtLoad</key><true/></dict></plist>
+<plist version="1.0"><dict><key>Label</key><string>org.example.ofroot.helper</string><key>ProgramArguments</key><array><string>/Library/PrivilegedHelperTools/org.example.ofroot.helper</string><string>wait</string></array><key>RunAtLoad</key><true/></dict></plist>
 LIST
 sudo chown -R root:wheel "/Applications/Of Root.app" "$service"
 sudo launchctl bootstrap system "$service"
 serves || fail "the service does not run"
 places=("/Applications/Of Root.app" "/Library/Application Support/org.example.ofroot" "$service")
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/before"
-"$program" remove "Of Root" --yes --with /Library/PrivilegedHelperTools/org.example.ofroot.service --with "$service" | tee "$out/root.txt" || fail "removing what is of root"
+"$program" remove "Of Root" --yes --with /Library/PrivilegedHelperTools/org.example.ofroot.helper --with "$service" | tee "$out/root.txt" || fail "removing what is of root"
 for path in "${places[@]}"; do if [ -e "$path" ]; then fail "$path is still there"; fi; done
 sleep 1
-if sudo launchctl print system/org.example.ofroot.service > /dev/null 2>&1; then fail "launchd still has the service"; fi
-if ps axo command | grep -q '^/Library/PrivilegedHelperTools/org.example.ofroot.service'; then fail "the service still runs"; fi
+if sudo launchctl print system/org.example.ofroot.helper > /dev/null 2>&1; then fail "launchd still has the service"; fi
+if ps axo command | grep -q '^/Library/PrivilegedHelperTools/org.example.ofroot.helper'; then fail "the service still runs"; fi
 "$program" put-back || fail "putting back what is of root"
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/back"
 diff "$work/before" "$work/back" || fail "what is of root is not the same"
