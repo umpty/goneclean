@@ -22,25 +22,26 @@ install_dmg() {
   cp -R "$point"/*.app /Applications/
   hdiutil detach -quiet "$point"
 }
-fetch() { curl -fsSL --retry 3 --max-time 600 -o "$1" "$2"; }
+fetch() { curl -fsSL --retry 2 --max-time 240 -o "$1" "$2"; }
 snap() { python3 "$here/snapshot.py" "$@"; }
-quitting() { osascript -e "tell application \"$1\" to quit" > /dev/null 2>&1; sleep 3; pkill -x "$2" 2> /dev/null; sleep 1; }
+quitting() { pkill -x "$2" 2> /dev/null; sleep 3; pkill -9 -x "$2" 2> /dev/null; sleep 1; }
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 try() { # name url kind process
   local name=$1 url=$2 kind=$3 process=$4 file="$work/$1.$3" app
   echo "== $name"
-  fetch "$file" "$url" || { echo "SKIP $name: no download"; return; }
+  echo "downloading $url"; fetch "$file" "$url" || { echo "SKIP $name: no download"; return; }
   if [ "$kind" = zip ]; then ditto -x -k "$file" /Applications; else install_dmg "$file" || { no "$name install"; return; }; fi
   app=$(ls -d /Applications/*.app | grep -i "$name" | head -1)
   [ -n "$app" ] || { no "$name is not in Applications"; return; }
   local before="$work/$name.before"
   find "$L" -maxdepth 3 2> /dev/null | sort > "$before"
-  open "$app"; sleep 25
+  echo "opening"; open "$app"; sleep 25
   pgrep -x "$process" > /dev/null && ok "$name runs" || echo "NOTE $name does not stay open"
   quitting "$name" "$process"
   find "$L" -maxdepth 3 2> /dev/null | sort > "$work/$name.after"
-  "$G" show "$app" > "$work/$name.show" 2>&1; echo "show exit $?"; sed -n 1,40p "$work/$name.show"
-  "$G" show "$app" --json > "$work/$name.json" 2> /dev/null
+  limit 300 "$G" show "$app" > "$work/$name.show" 2>&1; echo "show exit $?"; sed -n 1,40p "$work/$name.show"
+  limit 300 "$G" show "$app" --json > "$work/$name.json" 2> /dev/null
   python3 - "$work/$name.json" "$work/$name.after" "$name" << 'PY'
 import json, os, sys
 report = json.load(open(sys.argv[1]))
@@ -55,10 +56,10 @@ PY
   local places=("$app")
   while IFS= read -r p; do [ -n "$p" ] && places+=("$p"); done < <(python3 -c 'import json,sys; [print(i["path"]) for i in json.load(open(sys.argv[1]))["items"] if i["standing"]=="chosen" and i["path"]!=sys.argv[2]]' "$work/$name.json" "$app")
   snap "${places[@]}" > "$work/$name.s1" 2> /dev/null
-  "$G" remove "$app" --yes --quit > "$work/$name.removed" 2>&1 || { no "$name removing"; tail -3 "$work/$name.removed"; return; }
+  limit 600 "$G" remove "$app" --yes --quit > "$work/$name.removed" 2>&1 || { no "$name removing"; tail -3 "$work/$name.removed"; return; }
   tail -3 "$work/$name.removed"
   [ ! -e "$app" ] && ok "$name is gone" || no "$name is still there"
-  "$G" put-back > "$work/$name.back" 2>&1 || no "$name putting back"
+  limit 600 "$G" put-back > "$work/$name.back" 2>&1 || no "$name putting back"
   tail -2 "$work/$name.back"
   snap "${places[@]}" > "$work/$name.s2" 2> /dev/null
   if diff "$work/$name.s1" "$work/$name.s2" > "$work/$name.diff"; then ok "$name is the same after putting back"; else no "$name is not the same"; head -8 "$work/$name.diff"; fi
