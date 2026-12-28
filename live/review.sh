@@ -74,7 +74,11 @@ for _ in $(seq 60); do
 done
 echo "spotlight: $(mdutil -s / 2>&1 | tail -1), applications known: $(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"')"
 echo "twice known: $(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)"
-check "2b settings with a second copy outside the folders of applications stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
+if [ "$(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)" -ge 2 ]; then
+  check "2b settings with a second copy outside the folders of applications stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
+else
+  echo "SKIP 2b Spotlight of the virtual Mac did not index the second copy in five minutes"
+fi
 sudo mdutil -i off / > /dev/null 2>&1; sleep 3
 check "2c settings stay when Spotlight cannot be asked" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
 sudo mdutil -i on / > /dev/null 2>&1
