@@ -115,7 +115,7 @@ struct ReviewTests {
     try FileManager.default.removeItem(atPath: removal.folder)
     let refusal = #expect(throws: Refusal.self) { try remover.putBack(removal) }
     let text = refusal?.description ?? ""
-    #expect(text.contains("not found") && !text.contains("anymore") && !text.contains("gone"))
+    #expect(text.contains("is not found in the Trash") && !text.contains("anymore"))
   }
 
   // MARK: A folder that is made again

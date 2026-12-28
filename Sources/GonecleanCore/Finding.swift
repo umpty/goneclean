@@ -256,7 +256,8 @@ package struct Finder: Sendable {
       let match =
         isGroup
         ? self.match(group: identifier, application, others)
-        : self.match(identifier, application, others)
+        : self.match(
+          identifier, application, others, foldsCase: place.kind == .recents)
       guard let match else { continue }
       guard case .below = match else {
         return (match, identifier.text)
@@ -267,12 +268,14 @@ package struct Finder: Sendable {
   }
 
   private func match(
-    _ identifier: Identifier, _ application: Application, _ others: [Application]
+    _ identifier: Identifier, _ application: Application, _ others: [Application],
+    foldsCase: Bool = false
   ) -> Match? {
     guard let main = application.identifier else { return nil }
-    // macOS writes the list of recent documents with small letters, and the same name in another case is the same name.
+    // macOS writes the list of recent documents with small letters, and that is still the same name.
     let isOwn =
-      identifier.folded == main.folded || application.own.contains(identifier)
+      identifier == main || application.own.contains(identifier)
+      || (foldsCase && identifier.folded == main.folded)
     let isBelow = identifier.isBelow(main) || identifier.folded == main.folded
     guard isOwn || isBelow else { return nil }
     var shared: [String] = []
