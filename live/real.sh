@@ -43,7 +43,8 @@ try() { # name url kind process
   "$G" show "$app" --json > "$work/$name.json" 2> /dev/null
   python3 - "$work/$name.json" "$work/$name.after" "$name" << 'PY'
 import json, os, sys
-shown = {i["path"] for i in json.load(open(sys.argv[1]))["items"]}
+report = json.load(open(sys.argv[1]))
+shown = {i["path"] for i in report["items"]} | set(report["sameName"])
 lower = sys.argv[3].lower()
 home = os.path.expanduser("~")
 made = [l.strip() for l in open(sys.argv[2]) if lower in l.lower() and l.strip()]
