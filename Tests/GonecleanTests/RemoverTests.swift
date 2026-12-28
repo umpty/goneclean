@@ -15,6 +15,8 @@ private final class Around: Surroundings {
   /// Folders that only an administrator may change, or nothing when he says no.
   let closed: [String]?
   let layout: Layout
+  /// The labels of services of root that run.
+  let daemons: Set<String>
   let whenForgetting: (@Sendable () -> Void)?
   /// Whether the administrator ends after his work without a word.
   let isCutOff: Bool
@@ -23,13 +25,15 @@ private final class Around: Surroundings {
 
   init(
     _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
-    isCutOff: Bool = false, follows: Bool = true, whenForgetting: (@Sendable () -> Void)? = nil,
+    isCutOff: Bool = false, follows: Bool = true, daemons: Set<String> = [],
+    whenForgetting: (@Sendable () -> Void)? = nil,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
     layout = stage.layout
     self.closed = closed
     self.follows = follows
+    self.daemons = daemons
     self.isCutOff = isCutOff
     self.whenForgetting = whenForgetting
     self.running = running
@@ -64,14 +68,17 @@ private final class Around: Surroundings {
   }
   func register(_ application: String) { note("register") }
 
-  func moveAsAdministrator(_ errand: Errand) throws {
+  func moveAsAdministrator(_ errand: Errand) throws -> [String] {
     note("administrator \(errand.moves.count)")
     guard let closed else { throw Refusal.noAdministrator }
     try errand.check(layout)
     for path in closed { _ = unsafe chmod(path, 0o700) }
     defer { for path in closed { _ = unsafe chmod(path, 0o500) } }
-    try errand.carryOut(end: { _ in false }, start: { _ in })
+    let ended = try errand.carryOut(
+      end: { [daemons] in daemons.contains($0) },
+      start: { [self] in note("daemon \(($0 as NSString).lastPathComponent)") })
     if isCutOff { throw Refusal.failed("cut off") }
+    return ended
   }
 }
 

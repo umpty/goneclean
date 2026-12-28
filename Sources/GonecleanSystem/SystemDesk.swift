@@ -2,6 +2,7 @@ package import AppKit
 package import GonecleanCore
 package import GonecleanFiles
 package import GonecleanInterface
+import Synchronization
 
 /// The Mac, as the window sees it. Everything that takes long runs beside the main thread.
 package struct SystemDesk: Desk {
@@ -13,6 +14,12 @@ package struct SystemDesk: Desk {
   private let itself: String
   private let facts: SystemFacts
   private let surroundings: SystemSurroundings
+  /// What was ended so that an application could quit, until it is removed.
+  private let ended = Ended()
+
+  private final class Ended: Sendable {
+    let jobs = Mutex<[String: [Restart]]>([:])
+  }
 
   package init(layout: Layout, itself: String) {
     self.layout = layout
@@ -30,8 +37,10 @@ package struct SystemDesk: Desk {
   }
 
   @concurrent package func inventory() async -> Inventory {
-    await Inventory.read(
-      layout, signatures: CodeSignatures(), elsewhere: facts.applicationsElsewhere())
+    let elsewhere = facts.applicationsElsewhere()
+    return await Inventory.read(
+      layout, signatures: CodeSignatures(), elsewhere: elsewhere.paths,
+      isSearchComplete: elsewhere.isComplete)
   }
 
   @concurrent package func find(_ application: Application, in inventory: Inventory) async
@@ -52,7 +61,9 @@ package struct SystemDesk: Desk {
   @concurrent package func hasFullAccess() async -> Bool { facts.hasFullAccess() }
 
   @concurrent package func quit(_ application: Application) async -> Bool {
-    await surroundings.quit(application, within: Self.patience)
+    let quit = await surroundings.quit(application, within: Self.patience)
+    ended.jobs.withLock { $0[application.path, default: []] += quit.ended }
+    return quit.isDone
   }
 
   /// Looks at everything once more, because the list may have been open for hours.
@@ -63,7 +74,9 @@ package struct SystemDesk: Desk {
     guard let now = inventory.applications.first(where: { $0.path == application.path }) else {
       throw Refusal.changed(application.path)
     }
-    return try remover.remove(await find(now, in: inventory), confirmed: confirmed)
+    let restarts = ended.jobs.withLock { $0.removeValue(forKey: application.path) } ?? []
+    return try remover.remove(
+      await find(now, in: inventory), confirmed: confirmed, ended: restarts)
   }
 
   @concurrent package func leftovers(in inventory: Inventory) async -> [Leftover] {

@@ -94,4 +94,28 @@ struct ShelfTests {
       try Shelf(layout: stage.layout, settings: Settings([])).hide(writer)
     }
   }
+
+  @Test func bringsSeveralBackInTheOrderTheyHad() async throws {
+    let stage = try Stage()
+    for name in ["Notes", "Calendar", "Maps"] {
+      try stage.bundle("System/Applications/\(name).app", "com.apple.\(name)")
+    }
+    var found: [Application] = []
+    for name in ["Notes", "Calendar", "Maps"] {
+      found.append(try await stage.find(name).application)
+    }
+    let settings = Settings([
+      "com.apple.Notes", "x.y", "com.apple.Calendar", "com.apple.Maps", "z.z",
+    ])
+    let shelf = Shelf(layout: stage.layout, settings: settings)
+    for application in found { _ = try shelf.hide(application) }
+    #expect(settings.names == ["x.y", "z.z"])
+    for application in found { _ = try shelf.show(application) }
+    #expect(
+      settings.names == ["com.apple.Notes", "x.y", "com.apple.Calendar", "com.apple.Maps", "z.z"])
+    for application in found { _ = try shelf.hide(application) }
+    for application in found.reversed() { _ = try shelf.show(application) }
+    #expect(
+      settings.names == ["com.apple.Notes", "x.y", "com.apple.Calendar", "com.apple.Maps", "z.z"])
+  }
 }

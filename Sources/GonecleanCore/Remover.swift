@@ -26,16 +26,28 @@ package struct Remover: Sendable {
 
   /// Moves the paths that somebody confirmed. `finding` was made just now and `confirmed` is what was shown, so a
   /// change in between is noticed before anything is moved.
-  package func remove(_ finding: Finding, confirmed: [Item]) throws(Refusal) -> Removal {
-    try check(finding, confirmed)
-    return try carryOut(Subject(finding.application), confirmed)
+  /// `ended` are the jobs that were ended to let the application quit. They run again, whatever comes of this.
+  package func remove(
+    _ finding: Finding, confirmed: [Item], ended: [Restart] = []
+  ) throws(Refusal) -> Removal {
+    do { try check(finding, confirmed) } catch {
+      restart(ended)
+      throw error
+    }
+    return try carryOut(Subject(finding.application), confirmed, ended: ended)
+  }
+
+  /// Starts jobs again that were ended so that an application could quit.
+  package func restart(_ ended: [Restart]) {
+    for job in ended { _ = surroundings.start(jobAt: job.path) }
   }
 
   /// The same for what an application left behind that is gone already.
   package func remove(_ leftover: Leftover, confirmed: [Item]) throws(Refusal) -> Removal {
     try check(leftover, confirmed)
     return try carryOut(
-      Subject(name: leftover.name, identifier: leftover.identifier.text, version: nil), confirmed)
+      Subject(name: leftover.name, identifier: leftover.identifier.text, version: nil), confirmed,
+      ended: [])
   }
 
   /// What the removal is remembered as.
@@ -58,10 +70,13 @@ package struct Remover: Sendable {
   }
 
   /// Everything that can be known before the first change. A dry run asks the same.
-  package func check(_ finding: Finding, _ confirmed: [Item]) throws(Refusal) {
+  /// `isQuitting` says that the application is asked to quit later, so that it may still run.
+  package func check(
+    _ finding: Finding, _ confirmed: [Item], isQuitting: Bool = false
+  ) throws(Refusal) {
     if let obstacle = finding.obstacle { throw .obstacle(obstacle) }
     try compare(confirmed, with: finding.items)
-    try checkRunning(finding.application.path, confirmed)
+    if !isQuitting { try checkRunning(finding.application.path, confirmed) }
     try checkRights(confirmed)
   }
 
@@ -93,7 +108,9 @@ package struct Remover: Sendable {
     }
   }
 
-  private func carryOut(_ subject: Subject, _ confirmed: [Item]) throws(Refusal) -> Removal {
+  private func carryOut(
+    _ subject: Subject, _ confirmed: [Item], ended: [Restart]
+  ) throws(Refusal) -> Removal {
     let home: Folder
     let stage: Folder
     let id = UUID()
@@ -118,6 +135,8 @@ package struct Remover: Sendable {
           .init(path: $0.path, kind: $0.kind, identity: $0.identity, job: nil)
         },
         folder: stage.path, folderIdentity: try stage.identity())
+      removal.parents = Self.parents(of: ordered.map(\.path))
+      removal.restarts = ended.isEmpty ? nil : ended
       try remember(removal)
     } catch {
       clear(stage.path)
@@ -132,10 +151,14 @@ package struct Remover: Sendable {
         }
       }
       try remember(removal)
-      try carry(removal.entries.map { $0.leaving(to: stage.path) }, removal)
+      let stopped = try carry(removal.entries.map { $0.leaving(to: stage.path) }, removal)
+      for index in removal.entries.indices where stopped.contains(removal.entries[index].path) {
+        removal.entries[index].job = label(at: stage.path + removal.entries[index].path)
+      }
       do {
         try stage.write(try removal.data(), as: Self.record)
         removal.folder = try surroundings.trash(stage.path)
+        removal.folderBookmark = try? URL(filePath: removal.folder).bookmarkData()
         removal.state = .removed
         try remember(removal)
       } catch {
@@ -158,6 +181,19 @@ package struct Remover: Sendable {
     return removal
   }
 
+  /// What the folders on the way to these paths are like now.
+  private static func parents(of paths: [String]) -> [String: FolderFacts] {
+    var found: [String: FolderFacts] = [:]
+    for path in paths {
+      var parent = split(path).parent
+      while parent.count > 1, found[parent] == nil {
+        if let facts = try? Folder(parent).facts() { found[parent] = facts }
+        parent = split(parent).parent
+      }
+    }
+    return found
+  }
+
   /// Things that are still at their old place after a removal, because something made them again.
   package func remaining(of removal: Removal) -> [String] {
     removal.entries.map(\.path).filter { exists($0) }
@@ -165,8 +201,7 @@ package struct Remover: Sendable {
 
   /// The agents that go along are ended on the way, so they hold nothing back.
   private func checkRunning(_ path: String, _ confirmed: [Item]) throws(Refusal) {
-    let agents = confirmed.filter { $0.kind == .agent }.compactMap { label(at: $0.path) }
-      .compactMap(surroundings.process)
+    let agents = jobProcesses(confirmed)
     let running = surroundings.programs(inside: path).filter {
       !$0.isOfMacOS && !agents.contains($0.process)
     }
@@ -174,6 +209,12 @@ package struct Remover: Sendable {
       let names = Set(running.map { ($0.path as NSString).lastPathComponent })
       throw .running(names.sorted())
     }
+  }
+
+  /// The processes of the jobs that go along: agents of the user and services of root.
+  package func jobProcesses(_ confirmed: [Item]) -> [Int32] {
+    confirmed.filter { $0.kind == .agent || $0.kind == .daemon }.compactMap { label(at: $0.path) }
+      .compactMap(surroundings.process)
   }
 
   private func folderName(_ name: String) -> String {
@@ -191,21 +232,28 @@ package struct Remover: Sendable {
 
   /// Renames all of these or none. What needs an administrator comes last: when nobody gives the password, only
   /// things that need none have to go back.
-  private func carry(_ moves: [Move], _ removal: Removal) throws {
+  @discardableResult
+  private func carry(_ moves: [Move], _ removal: Removal) throws -> [String] {
     var done: [Move] = []
+    var stopped: [String] = []
     let closed = moves.filter(\.needsAdministrator)
     do {
       for move in moves where !closed.contains(move) {
         try move.perform()
         done.append(move)
       }
-      guard !closed.isEmpty else { return }
+      guard !closed.isEmpty else { return [] }
       // What the administrator would make here would belong to him, and could not be read or cleared later.
       for move in closed where move.to.hasPrefix("\(layout.home)/\(own)/") {
         _ = try Folder(layout.home).making(
           String(Move.split(move.to).parent.dropFirst(layout.home.count + 1)))
       }
-      try surroundings.moveAsAdministrator(Errand(home: layout.home, moves: closed))
+      // Only a service that ran before runs again afterwards.
+      let starting = removal.entries.filter {
+        $0.job != nil && Self.split($0.path).parent.hasSuffix("/LaunchDaemons")
+      }.map(\.path)
+      stopped = try surroundings.moveAsAdministrator(
+        Errand(home: layout.home, moves: closed, starting: starting))
       // What somebody else says that he did is not believed.
       for move in closed {
         let (parent, name) = Move.split(move.to)
@@ -213,6 +261,7 @@ package struct Remover: Sendable {
           throw Refusal.changed(move.from)
         }
       }
+      return stopped
     } catch {
       do { for move in done.reversed() { try move.reversed.perform() } } catch let second {
         throw Refusal.stuck("\(error), \(second)", removal.id)
@@ -254,7 +303,7 @@ package struct Remover: Sendable {
       if there == entry.identity { continue }
       guard kept == entry.identity else { throw .gone(folder + entry.path) }
       if there != nil { occupied.append(entry.path) }
-      coming.append(entry.leaving(to: folder).reversed)
+      coming.append(entry.leaving(to: folder).reversed.like(removal.parents))
     }
     guard occupied.isEmpty else { throw .occupied(occupied) }
 
@@ -317,6 +366,27 @@ package struct Remover: Sendable {
         if !error.isMissing { refused = error }
       }
     }
+    // The Trash may have given it another name, and a bookmark follows a folder that was moved.
+    if let trash = try? Folder("\(layout.home)/.Trash"), let names = try? trash.names() {
+      for name in names {
+        if let identity = try? trash.identity(of: name), identity.kind == .folder,
+          identity == removal.folderIdentity
+        {
+          return "\(layout.home)/.Trash/\(name)"
+        }
+      }
+    }
+    if let data = removal.folderBookmark {
+      var isStale = false
+      if let url = try? URL(
+        resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
+        bookmarkDataIsStale: &isStale),
+        let place = try? url.path(percentEncoded: false).withoutLinks(),
+        (try? Folder(place).identity()) == removal.folderIdentity
+      {
+        return place
+      }
+    }
     if let refused { throw .failed(refused.description) }
     throw .gone(removal.folder)
   }
@@ -338,8 +408,13 @@ package struct Remover: Sendable {
       surroundings.register(entry.path)
     }
     for entry in removal.entries {
+      // A service of root is started by the administrator, with what came back from him.
+      if Self.split(entry.path).parent.hasSuffix("/LaunchDaemons") { continue }
       guard let job = entry.job, !surroundings.start(jobAt: entry.path) else { continue }
       warnings.append("the agent \(Words.plain(job)) starts at the next login")
+    }
+    for job in removal.restarts ?? [] where !surroundings.start(jobAt: job.path) {
+      warnings.append("the agent \(Words.plain(job.label)) starts at the next login")
     }
     return warnings
   }

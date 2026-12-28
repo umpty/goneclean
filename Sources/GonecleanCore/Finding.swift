@@ -11,6 +11,8 @@ package struct Item: Sendable {
     case link
     /// Only a program with Full Disk Access may move the container of another one.
     case access
+    /// It could not be looked for another copy of the application, which may use it.
+    case unsure
   }
 
   package enum Standing: Equatable, Sendable {
@@ -106,7 +108,9 @@ package struct Finder: Sendable {
     var items: [Item] = []
     var sameName: [String] = []
     var unseen = inventory.unseen
-    let others = inventory.applications.filter { $0.path != application.path }
+    let others = (inventory.applications + inventory.nested).filter {
+      $0.path != application.path && !$0.path.hasPrefix(application.path + "/")
+    }
 
     let parent = (application.path as NSString).deletingLastPathComponent
     let last = (application.path as NSString).lastPathComponent
@@ -121,7 +125,7 @@ package struct Finder: Sendable {
           needsAdministrator: Self.isClosed(last, in: holder, identity)))
     }
 
-    let names = Set([application.name.lowercased()])
+    let names = Set([application.name.lowercased()]).union(application.alsoCalled)
     for (library, places) in [
       ("\(layout.home)/Library", Place.ofUser), (layout.library, Place.ofEverybody),
     ] {
@@ -164,6 +168,9 @@ package struct Finder: Sendable {
           }
           var standing = standing(
             match, evidence, place.kind, identity, application)
+          if !inventory.isComplete, standing == .chosen || standing == .offered {
+            standing = .kept(.unsure)
+          }
           let hasDocuments =
             place.kind == .container && readsContainers && Container.hasDocuments(entry, in: folder)
           if hasDocuments, standing == .chosen { standing = .offered }
@@ -188,7 +195,12 @@ package struct Finder: Sendable {
     let maker = application.identifier?.text.split(separator: ".").dropFirst().first
     var pairs: [(String, String)] = []
     if words.count == 2 { pairs.append((words[0], words[1])) }
-    if let maker { pairs.append((String(maker), application.name)) }
+    if let maker {
+      pairs.append((String(maker), application.name))
+      for name in application.alsoCalled.sorted() where name != application.name.lowercased() {
+        pairs.append((String(maker), name))
+      }
+    }
     var found: [String] = []
     for library in ["Application Support", "Caches", "Logs"] {
       for (outer, inner) in pairs {

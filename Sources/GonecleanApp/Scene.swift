@@ -26,8 +26,10 @@ struct Scene {
   static func read(isSilent: Bool = false) async throws -> Scene {
     let layout = try layout(isSilent: isSilent)
     let facts = SystemFacts(layout: layout)
+    let elsewhere = facts.applicationsElsewhere()
     let inventory = await Inventory.read(
-      layout, signatures: CodeSignatures(), elsewhere: facts.applicationsElsewhere())
+      layout, signatures: CodeSignatures(), elsewhere: elsewhere.paths,
+      isSearchComplete: elsewhere.isComplete)
     return Scene(
       layout: layout, facts: facts, inventory: inventory,
       finder: Finder(

@@ -47,14 +47,19 @@ package struct SystemSurroundings: Surroundings {
   }
 
   package func process(ofJob label: String) -> Int32? {
-    guard layout.isReal,
-      let answer = Tool.run(
-        "/bin/launchctl", ["print", "\(domain)/\(label)"], patience: Self.patience),
-      answer.status == 0
-    else { return nil }
-    let lines = String(decoding: answer.output, as: UTF8.self).split(separator: "\n")
-    let line = lines.first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("pid = ") }
-    return line?.split(separator: " ").last.flatMap { Int32($0) }
+    guard layout.isReal else { return nil }
+    // A service of root is in the domain of the system.
+    for place in [domain, "system"] {
+      guard
+        let answer = Tool.run(
+          "/bin/launchctl", ["print", "\(place)/\(label)"], patience: Self.patience),
+        answer.status == 0
+      else { continue }
+      let lines = String(decoding: answer.output, as: UTF8.self).split(separator: "\n")
+      let line = lines.first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("pid = ") }
+      if let pid = line?.split(separator: " ").last.flatMap({ Int32($0) }) { return pid }
+    }
+    return nil
   }
 
   package func start(jobAt path: String) -> Bool {
@@ -87,29 +92,43 @@ package struct SystemSurroundings: Surroundings {
     LSRegisterURL(URL(filePath: application) as CFURL, true)
   }
 
-  package func moveAsAdministrator(_ errand: Errand) throws {
+  package func moveAsAdministrator(_ errand: Errand) throws -> [String] {
     guard layout.isReal, let program = Bundle.main.executablePath else {
       throw Refusal.noAdministrator
     }
     let words = [Self.word, try JSONEncoder().encode(errand).base64EncodedString()]
-    if getppid() == 1 {
-      let script = Self.script(for: errand.moves.count)
-      let answer = Tool.run("/usr/bin/osascript", ["-e", script, program] + words, patience: nil)
-      guard let answer, answer.status == 0 else {
-        throw Refusal.failed("macOS cannot ask for an administrator")
-      }
-      let text = String(decoding: answer.output, as: UTF8.self)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      if text == Self.refused { throw Refusal.noAdministrator }
-      guard text == Self.done else { throw Refusal.failed(text) }
-    } else {
+    guard getppid() == 1 else {
       let answer = Tool.run(
         "/usr/bin/sudo", ["--", program] + words, patience: nil, isShared: true)
       if answer?.status == Self.errandFailed {
         throw Refusal.failed("the part of the administrator failed")
       }
-      guard answer?.status == 0 else { throw Refusal.noAdministrator }
+      guard let answer, answer.status == 0 else { throw Refusal.noAdministrator }
+      return Self.ended(in: String(decoding: answer.output, as: UTF8.self))
     }
+    let script = Self.script(for: errand.moves.count)
+    let answer = Tool.run("/usr/bin/osascript", ["-e", script, program] + words, patience: nil)
+    guard let answer, answer.status == 0 else {
+      throw Refusal.failed("macOS cannot ask for an administrator")
+    }
+    let text = String(decoding: answer.output, as: UTF8.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if text == Self.refused { throw Refusal.noAdministrator }
+    guard text == Self.done || text.hasPrefix(Self.done + "\n") else {
+      throw Refusal.failed(text)
+    }
+    return Self.ended(in: text)
+  }
+
+  private static let endedWord = "ended "
+
+  /// The services that the administrator ended, as he says in the last line.
+  package static func ended(in text: String) -> [String] {
+    for line in text.split(separator: "\n").reversed() where line.hasPrefix(endedWord) {
+      let data = Data(line.dropFirst(endedWord.count).utf8)
+      return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }
+    return []
   }
 
   private static let refused = "refused"
@@ -123,8 +142,8 @@ package struct SystemSurroundings: Surroundings {
     on run argv
       set errand to quoted form of item 1 of argv & " " & item 2 of argv & " " & item 3 of argv
       try
-        do shell script errand with prompt "goneclean moves \(Words.count(count)) that an administrator installed." with administrator privileges
-        return "\(done)"
+        set said to do shell script errand with prompt "goneclean moves \(Words.count(count)) that an administrator installed." with administrator privileges
+        return "\(done)" & linefeed & said
       on error problem number code
         if code is -128 then return "\(refused)"
         return problem
@@ -141,7 +160,7 @@ package struct SystemSurroundings: Surroundings {
     guard getuid() == 0, let data = Data(base64Encoded: text) else { throw Refusal.noAdministrator }
     let errand = try JSONDecoder().decode(Errand.self, from: data)
     try errand.check(.real(home: errand.home))
-    try errand.carryOut(
+    let ended = try errand.carryOut(
       end: { label in
         let service = "system/\(label)"
         guard Tool.run("/bin/launchctl", ["print", service], patience: patience)?.status == 0 else {
@@ -153,15 +172,25 @@ package struct SystemSurroundings: Surroundings {
         _ = Tool.run("/bin/launchctl", ["bootstrap", "system", path], patience: patience)
       },
       forget: { _ = endMemory() })
+    if let data = try? JSONEncoder().encode(ended) {
+      try? FileHandle.standardOutput.write(
+        contentsOf: Data((endedWord + String(decoding: data, as: UTF8.self) + "\n").utf8))
+    }
   }
 
   /// Asks everything in an application to quit, and says whether all of it did. Nothing is forced.
-  package func quit(_ application: Application, within limit: Duration) async -> Bool {
+  package func quit(
+    _ application: Application, leaving others: [Int32] = [], within limit: Duration
+  ) async -> Quit {
+    // What goes along as a service of root is ended by the administrator, and not asked to quit.
     func running() -> [RunningProgram] {
-      programs(inside: application.path).filter { !$0.isOfMacOS }
+      programs(inside: application.path).filter { !$0.isOfMacOS && !others.contains($0.process) }
     }
-    // launchd would start these again.
-    for label in application.jobs { _ = end(job: label) }
+    // launchd would start these again. What ran is written down, so that it runs again.
+    var ended: [Restart] = []
+    for label in application.jobs.sorted() where end(job: label) {
+      if let path = application.jobFiles[label] { ended.append(Restart(label: label, path: path)) }
+    }
     for program in running() {
       if let window = NSRunningApplication(processIdentifier: program.process) {
         window.terminate()
@@ -171,9 +200,9 @@ package struct SystemSurroundings: Surroundings {
     }
     let end = ContinuousClock.now + limit
     while ContinuousClock.now < end {
-      if running().isEmpty { return true }
+      if running().isEmpty { return Quit(isDone: true, ended: ended) }
       try? await Task.sleep(for: .milliseconds(100))
     }
-    return running().isEmpty
+    return Quit(isDone: running().isEmpty, ended: ended)
   }
 }
