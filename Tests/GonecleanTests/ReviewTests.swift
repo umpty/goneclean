@@ -53,6 +53,16 @@ struct ReviewTests {
     #expect(found.sameName == ["\(stage.root)/\(library)/Application Support/iTerm2"])
   }
 
+  @Test func takesTheRecentDocumentsThatMacOSWroteWithSmallLetters() async throws {
+    let stage = try Stage()
+    try stage.bundle("Applications/Editor.app", "org.example.CotEditor")
+    let recents = "Application Support/com.apple.sharedfilelist/"
+    let path = "\(library)/\(recents)com.apple.LSSharedFileList.ApplicationRecentDocuments"
+    try stage.file("\(path)/org.example.coteditor.sfl4")
+    let found = try await finding(stage, "Editor")
+    #expect(found.standings(in: stage)["\(path)/org.example.coteditor.sfl4"] == .chosen)
+  }
+
   // MARK: Where it lies after a restart
 
   private func writer() throws -> Stage {

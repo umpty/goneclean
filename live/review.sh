@@ -61,8 +61,15 @@ mkdir -p ~/Downloads
 app ~/Downloads/Twice.app org.ta.twice
 app /Applications/Twice.app org.ta.twice
 data org.ta.twice
-mdimport /Applications/Twice.app ~/Downloads/Twice.app 2> /dev/null; sleep 5
-echo "spotlight: $(mdutil -s / 2>&1 | tail -1)"
+sudo mdutil -i on / > /dev/null 2>&1
+sudo mdutil -E / > /dev/null 2>&1
+for _ in $(seq 120); do
+  [ "$(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"' 2> /dev/null || echo 0)" -gt 0 ] && break
+  sleep 5
+done
+mdimport /Applications/Twice.app ~/Downloads/Twice.app 2> /dev/null; sleep 10
+echo "spotlight: $(mdutil -s / 2>&1 | tail -1), applications known: $(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"')"
+echo "twice known: $(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)"
 check "2b settings with a second copy outside the folders of applications stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
 sudo mdutil -i off / > /dev/null 2>&1; sleep 3
 check "2c settings stay when Spotlight cannot be asked" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
@@ -76,8 +83,8 @@ job "$work/off.plist" org.td.srv.off /Applications/Srv.app/Contents/MacOS/p
 sudo cp "$work/off.plist" /Library/LaunchDaemons/org.td.srv.off.plist
 sudo chown root:wheel /Library/LaunchDaemons/org.td.srv.off.plist
 data org.td.srv
-"$G" remove Srv --yes --with /Library/LaunchDaemons/org.td.srv.off.plist > /dev/null 2>&1 || no "3a removing"
-"$G" put-back > /dev/null 2>&1 || no "3a putting back"
+"$G" remove Srv --yes > "$work/3a.txt" 2>&1 || { no "3a removing"; tail -3 "$work/3a.txt"; }
+"$G" put-back > "$work/3a2.txt" 2>&1 || { no "3a putting back"; tail -3 "$work/3a2.txt"; }
 sleep 2
 check "3a a service of root that was off is still off" '[ "$(daemon org.td.srv.off)" = no ]'
 sudo launchctl bootout system/org.td.srv.off 2> /dev/null
@@ -135,7 +142,7 @@ sudo cp "$work/in.plist" /Library/LaunchDaemons/org.tq.svc.in.plist
 sudo chown root:wheel /Library/LaunchDaemons/org.tq.svc.in.plist
 sudo launchctl bootstrap system /Library/LaunchDaemons/org.tq.svc.in.plist
 sleep 1
-"$G" remove Svc --yes --quit --with /Library/LaunchDaemons/org.tq.svc.in.plist > "$work/svc.txt" 2>&1
+"$G" remove Svc --yes --quit > "$work/svc.txt" 2>&1
 echo "said: $(tail -1 "$work/svc.txt")"
 check "6 it removes the application and ends its service" '[ ! -e /Applications/Svc.app ] && [ "$(daemon org.tq.svc.in)" = no ]'
 "$G" put-back > /dev/null 2>&1; sleep 2
@@ -151,5 +158,18 @@ sleep 3
 dock > "$work/dock2"
 check "7 the Dock is in the same order" 'diff "$work/dock1" "$work/dock2" > /dev/null'
 
+cleanup() {
+  sudo launchctl bootout system/org.td.srv.off 2> /dev/null
+  sudo launchctl bootout system/org.tq.svc.in 2> /dev/null
+  launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
+  sudo rm -rf /Applications/Srv.app /Applications/Svc.app /Library/LaunchDaemons/org.td.srv.off.plist /Library/LaunchDaemons/org.tq.svc.in.plist
+  rm -rf /Applications/Inner.app /Applications/Suite.app /Applications/Twice.app ~/Downloads/Twice.app /Applications/Agt.app /Applications/Maker /Applications/iTerm.app
+  rm -rf "$L/Application Support/iTerm2" "$L/Application Support/goneclean" ~/.Trash/*
+  for id in org.tb.inner org.ta.twice org.td.srv org.tn.iterm; do
+    rm -rf "$L/Application Support/$id" "$L/Caches/$id"; defaults delete "$id" 2> /dev/null
+  done
+  sudo rm -rf /Applications/goneclean.app
+}
+cleanup
 echo "done status $status"
 exit "$status"

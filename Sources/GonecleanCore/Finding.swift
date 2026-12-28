@@ -270,7 +270,9 @@ package struct Finder: Sendable {
     _ identifier: Identifier, _ application: Application, _ others: [Application]
   ) -> Match? {
     guard let main = application.identifier else { return nil }
-    let isOwn = identifier == main || application.own.contains(identifier)
+    // macOS writes the list of recent documents with small letters, and the same name in another case is the same name.
+    let isOwn =
+      identifier.folded == main.folded || application.own.contains(identifier)
     let isBelow = identifier.isBelow(main) || identifier.folded == main.folded
     guard isOwn || isBelow else { return nil }
     var shared: [String] = []
