@@ -27,6 +27,7 @@ struct PutBack: AsyncParsableCommand {
     guard found.count == 1 else { throw Failure(text: "more than one removal begins like that") }
     let done = try remover.putBack(first)
     try Output.write("Put back \(Words.plain(done.name)): \(Words.count(done.entries.count))")
+    Output.warn(done)
   }
 }
 

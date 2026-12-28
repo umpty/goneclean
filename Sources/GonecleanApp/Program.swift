@@ -32,7 +32,10 @@ struct Program: AsyncParsableCommand {
     do {
       let words = CommandLine.arguments.dropFirst()
       if words.first == SystemSurroundings.word, words.count == 2 {
-        return try SystemSurroundings.carryOut(words.last ?? "")
+        do { return try SystemSurroundings.carryOut(words.last ?? "") } catch {
+          Output.diagnose("goneclean: \(Words.plain("\(error)"))")
+          Foundation.exit(SystemSurroundings.errandFailed)
+        }
       }
       if isOpened { return ApplicationDelegate.start(try Scene.layout()) }
       var command = try parseAsRoot()

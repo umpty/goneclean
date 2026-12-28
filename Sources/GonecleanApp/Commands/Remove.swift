@@ -64,6 +64,7 @@ struct Remove: AsyncParsableCommand {
     try Output.write(
       "\nMoved \(Words.count(items.count)) to the Trash. To undo: goneclean put-back \(removal.shortName)"
     )
+    Output.warn(removal)
     for item in fresh.items where item.standing == .kept(.access) {
       let place = Words.place(item.path, home: scene.layout.home)
       Output.diagnose("goneclean: stays: \(place), \(Words.reason(.access))")
