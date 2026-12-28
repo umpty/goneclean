@@ -193,8 +193,8 @@ package struct Remover: Sendable {
   /// things that need none have to go back.
   private func carry(_ moves: [Move], _ removal: Removal) throws {
     var done: [Move] = []
+    let closed = moves.filter(\.needsAdministrator)
     do {
-      let closed = moves.filter(\.needsAdministrator)
       for move in moves where !closed.contains(move) {
         try move.perform()
         done.append(move)
@@ -216,6 +216,13 @@ package struct Remover: Sendable {
     } catch {
       do { for move in done.reversed() { try move.reversed.perform() } } catch let second {
         throw Refusal.stuck("\(error), \(second)", removal.id)
+      }
+      // The administrator does all or nothing. When it became something in between, that has to be said.
+      for move in closed {
+        let (parent, name) = Move.split(move.from)
+        guard (try? Folder(parent).identity(of: name)) == move.identity else {
+          throw Refusal.stuck("\(error), \(move.from) is not where it was", removal.id)
+        }
       }
       throw error
     }
@@ -270,12 +277,10 @@ package struct Remover: Sendable {
   /// with none, and write those over the ones that are back.
   private func bringBack(_ coming: [Move], _ removal: Removal) throws -> [String] {
     let applications = Set(removal.entries.filter { $0.kind == .application }.map(\.path))
-    let last = coming.filter { applications.contains($0.to) }
-    let first = coming.filter { !applications.contains($0.to) }
-    // The password is asked for once, so what needs it goes together.
-    guard !last.isEmpty, !first.isEmpty,
-      !(last.contains(where: \.needsAdministrator) && first.contains(where: \.needsAdministrator))
-    else {
+    // The password is asked for once, so what needs it goes together with the application.
+    let last = coming.filter { applications.contains($0.to) || $0.needsAdministrator }
+    let first = coming.filter { !last.contains($0) }
+    guard !last.isEmpty, !first.isEmpty else {
       try carry(coming, removal)
       return settle(removal)
     }
@@ -288,6 +293,7 @@ package struct Remover: Sendable {
       do { try carry(first.reversed().map(\.reversed), removal) } catch let second {
         throw Refusal.stuck("\(error), \(second)", removal.id)
       }
+      _ = surroundings.forgetSettings()
       throw error
     }
     return (isForgotten ? [] : [Self.remembers]) + follow(removal)

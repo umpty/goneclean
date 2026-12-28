@@ -16,18 +16,21 @@ private final class Around: Surroundings {
   let closed: [String]?
   let layout: Layout
   let whenForgetting: (@Sendable () -> Void)?
+  /// Whether the administrator ends after his work without a word.
+  let isCutOff: Bool
   /// Whether macOS does what it is asked.
   let follows: Bool
 
   init(
     _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
-    follows: Bool = true, whenForgetting: (@Sendable () -> Void)? = nil,
+    isCutOff: Bool = false, follows: Bool = true, whenForgetting: (@Sendable () -> Void)? = nil,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
     layout = stage.layout
     self.closed = closed
     self.follows = follows
+    self.isCutOff = isCutOff
     self.whenForgetting = whenForgetting
     self.running = running
     self.beforeTrash = beforeTrash
@@ -68,6 +71,7 @@ private final class Around: Surroundings {
     for path in closed { _ = unsafe chmod(path, 0o700) }
     defer { for path in closed { _ = unsafe chmod(path, 0o500) } }
     try errand.carryOut(end: { _ in false }, start: { _ in })
+    if isCutOff { throw Refusal.failed("cut off") }
   }
 }
 
@@ -230,6 +234,66 @@ struct RemoverTests {
     _ = try Remover(layout: stage.layout, surroundings: around).putBack(removal)
     #expect(seen.withLock { $0 } == [true, false])
     #expect(FileManager.default.fileExists(atPath: application))
+  }
+
+  @Test func bringsTheSettingsBackBeforeAnApplicationOfRoot() async throws {
+    let stage = try writer()
+    let place = "\(stage.root)/Applications"
+    let everybody = "\(stage.root)/\(library)/Caches"
+    for path in [place, everybody] { #expect(unsafe chmod(path, 0o500) == 0) }
+    defer { for path in [place, everybody] { unsafe chmod(path, 0o700) } }
+    let finding = try await stage.find("Writer")
+    let first = Around(stage, closed: [place, everybody])
+    let removal = try Remover(layout: stage.layout, surroundings: first)
+      .remove(finding, confirmed: chosen(finding))
+    let settings = "\(stage.root)/\(library)/Preferences/org.example.writer.plist"
+    let seen = Mutex<[Bool]>([])
+    let around = Around(
+      stage, closed: [place, everybody],
+      whenForgetting: {
+        let there = [settings, "\(place)/Writer.app"].map {
+          FileManager.default.fileExists(atPath: $0)
+        }
+        seen.withLock { $0 += there }
+      })
+    _ = try Remover(layout: stage.layout, surroundings: around).putBack(removal)
+    #expect(seen.withLock { $0 } == [true, false])
+    #expect(FileManager.default.fileExists(atPath: "\(place)/Writer.app"))
+  }
+
+  @Test func theAdministratorEndsTheMemoryBeforeTheApplicationComes() throws {
+    let stage = try Stage()
+    let settings = try stage.file("from/Library/Preferences/a.plist")
+    let application = try stage.bundle("from/Applications/A.app", "org.example.a")
+    let moves = try [settings, application].map { path in
+      let (parent, name) = Move.split(path)
+      return Move(
+        from: path, to: path.replacing("/from/", with: "/to/"),
+        identity: try Folder(parent).identity(of: name))
+    }
+    var states: [Bool] = []
+    try Errand(home: stage.layout.home, moves: moves).carryOut(
+      end: { _ in false }, start: { _ in },
+      forget: { states += moves.map { FileManager.default.fileExists(atPath: $0.to) } })
+    #expect(states == [true, false])
+  }
+
+  @Test func saysWhenTheAdministratorStoppedHalfway() async throws {
+    let stage = try writer()
+    let place = "\(stage.root)/Applications"
+    #expect(unsafe chmod(place, 0o500) == 0)
+    defer { unsafe chmod(place, 0o700) }
+    let around = Around(stage, closed: [place], isCutOff: true)
+    let remover = Remover(layout: stage.layout, surroundings: around)
+    let finding = try await stage.find("Writer")
+    let refusal = #expect(throws: Refusal.self) {
+      try remover.remove(finding, confirmed: chosen(finding))
+    }
+    guard case .stuck = refusal else {
+      Issue.record("\(String(describing: refusal))")
+      return
+    }
+    #expect(remover.removals().all.count == 1)
   }
 
   @Test func bringsNothingBackWhenTheApplicationCannotCome() async throws {

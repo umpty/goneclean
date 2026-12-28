@@ -97,18 +97,30 @@ package struct Errand: Codable, Sendable {
   }
 
   /// All of it or nothing. `end` and `start` are for services of launchd.
-  package func carryOut(end: (String) -> Bool, start: (String) -> Void) throws {
+  /// `forget` ends what macOS remembers of settings: before an application comes back that could read them, and at
+  /// the end.
+  package func carryOut(
+    end: (String) -> Bool, start: (String) -> Void, forget: () -> Void = {}
+  ) throws {
     var done: [Move] = []
+    var isRemembered = false
     var ended: [String] = []
     do {
       for move in moves {
         let isService = Move.split(move.from).parent.hasSuffix("/LaunchDaemons")
         if isService, let label = Self.label(at: move.from), end(label) { ended.append(move.from) }
+        if isRemembered, move.to.hasSuffix(".app") {
+          forget()
+          isRemembered = false
+        }
         try move.perform()
         done.append(move)
+        if Move.split(move.from).parent.hasSuffix("/Preferences") { isRemembered = true }
       }
+      if isRemembered { forget() }
     } catch {
       for move in done.reversed() { try move.reversed.perform() }
+      if isRemembered { forget() }
       ended.forEach(start)
       throw error
     }
