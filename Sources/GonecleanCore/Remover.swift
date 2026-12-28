@@ -7,6 +7,8 @@ package struct Remover: Sendable {
   package let surroundings: any Surroundings
   private let now: @Sendable () -> Date
 
+  private static let remembers =
+    "macOS may still remember other settings, log out once before you open it"
   private static let record = "goneclean.json"
   private static let longestRecord = 16 << 20
 
@@ -150,7 +152,9 @@ package struct Remover: Sendable {
       throw error as? Refusal ?? .failed("\(error)")
     }
     clear("\(layout.home)/\(own)/removing/\(id.uuidString)")
-    if removal.entries.contains(where: { $0.kind == .settings }) { surroundings.forgetSettings() }
+    if removal.entries.contains(where: { $0.kind == .settings }), !surroundings.forgetSettings() {
+      removal.warnings = [Self.remembers]
+    }
     return removal
   }
 
@@ -189,8 +193,8 @@ package struct Remover: Sendable {
   /// things that need none have to go back.
   private func carry(_ moves: [Move], _ removal: Removal) throws {
     var done: [Move] = []
+    let closed = moves.filter(\.needsAdministrator)
     do {
-      let closed = moves.filter(\.needsAdministrator)
       for move in moves where !closed.contains(move) {
         try move.perform()
         done.append(move)
@@ -212,6 +216,13 @@ package struct Remover: Sendable {
     } catch {
       do { for move in done.reversed() { try move.reversed.perform() } } catch let second {
         throw Refusal.stuck("\(error), \(second)", removal.id)
+      }
+      // The administrator does all or nothing. When it became something in between, that has to be said.
+      for move in closed {
+        let (parent, name) = Move.split(move.from)
+        guard (try? Folder(parent).identity(of: name)) == move.identity else {
+          throw Refusal.stuck("\(error), \(move.from) is not where it was", removal.id)
+        }
       }
       throw error
     }
@@ -247,18 +258,45 @@ package struct Remover: Sendable {
     }
     guard occupied.isEmpty else { throw .occupied(occupied) }
 
+    let warnings: [String]
     do {
-      try carry(coming.reversed(), removal)
+      warnings = try bringBack(coming, removal)
     } catch {
       throw error as? Refusal ?? .failed("\(error)")
     }
-    settle(removal)
     var done = removal
     done.state = .putBack
+    done.warnings = warnings.isEmpty ? nil : warnings
     do { try remember(done) } catch { throw .failed("\(error)") }
     clear(folder, removal.entries)
     clear("\(layout.home)/\(own)/removing/\(removal.id.uuidString)")
     return done
+  }
+
+  /// Settings come first and the application last. One that is opened before macOS reads its settings again would begin
+  /// with none, and write those over the ones that are back.
+  private func bringBack(_ coming: [Move], _ removal: Removal) throws -> [String] {
+    let applications = Set(removal.entries.filter { $0.kind == .application }.map(\.path))
+    // The password is asked for once, so what needs it goes together with the application.
+    let last = coming.filter { applications.contains($0.to) || $0.needsAdministrator }
+    let first = coming.filter { !last.contains($0) }
+    guard !last.isEmpty, !first.isEmpty else {
+      try carry(coming, removal)
+      return settle(removal)
+    }
+    try carry(first, removal)
+    let isForgotten =
+      !removal.entries.contains { $0.kind == .settings } || surroundings.forgetSettings()
+    do {
+      try carry(last, removal)
+    } catch {
+      do { try carry(first.reversed().map(\.reversed), removal) } catch let second {
+        throw Refusal.stuck("\(error), \(second)", removal.id)
+      }
+      _ = surroundings.forgetSettings()
+      throw error
+    }
+    return (isForgotten ? [] : [Self.remembers]) + follow(removal)
   }
 
   /// Whether it can still be put back, as far as the Trash can be read.
@@ -284,14 +322,26 @@ package struct Remover: Sendable {
   }
 
   /// What macOS has to know after things are back.
-  private func settle(_ removal: Removal) {
-    if removal.entries.contains(where: { $0.kind == .settings }) { surroundings.forgetSettings() }
+  @discardableResult
+  private func settle(_ removal: Removal) -> [String] {
+    var warnings: [String] = []
+    if removal.entries.contains(where: { $0.kind == .settings }), !surroundings.forgetSettings() {
+      warnings.append(Self.remembers)
+    }
+    return warnings + follow(removal)
+  }
+
+  /// The application is registered and its agents run again.
+  private func follow(_ removal: Removal) -> [String] {
+    var warnings: [String] = []
     for entry in removal.entries where entry.kind == .application {
       surroundings.register(entry.path)
     }
-    for entry in removal.entries where entry.job != nil {
-      _ = surroundings.start(jobAt: entry.path)
+    for entry in removal.entries {
+      guard let job = entry.job, !surroundings.start(jobAt: entry.path) else { continue }
+      warnings.append("the agent \(Words.plain(job)) starts at the next login")
     }
+    return warnings
   }
 
   // MARK: Memory

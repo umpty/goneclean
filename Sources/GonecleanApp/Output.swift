@@ -1,4 +1,5 @@
 import Foundation
+import GonecleanCore
 
 struct Failure: Error { let text: String }
 
@@ -24,6 +25,10 @@ enum Output {
     guard let answer = readLine(), ["y", "yes"].contains(answer.lowercased()) else {
       throw Failure(text: "nothing was changed")
     }
+  }
+
+  static func warn(_ removal: Removal) {
+    for warning in removal.warnings ?? [] { diagnose("goneclean: \(warning)") }
   }
 
   static func diagnose(_ text: String) {

@@ -99,5 +99,6 @@ struct Leftovers: AsyncParsableCommand {
     try Output.write(
       "\nMoved \(Words.count(items.count)) to the Trash. To undo: goneclean put-back \(removal.shortName)"
     )
+    Output.warn(removal)
   }
 }

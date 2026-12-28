@@ -18,11 +18,11 @@ Choose an application on the left. On the right is everything that was found, in
 
 - **Belongs to it**: it has the identifier of the application, and no other application uses it. This goes.
 - **May belong to it**: its name only begins with the identifier, or it is a container with documents in it. This goes only when you check it.
-- **Stays**: another application uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it. It says which.
+- **Stays**: another application or macOS uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it. It says which.
 - **Has only the same name**: a folder that is called like the application. A name proves nothing, so it stays.
 - **Not looked at**: what macOS did not allow to read.
 
-**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back.
+**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back. Settings come back before the application, and macOS is made to forget what it remembers of them first. When it cannot be sure of that, or an agent does not start again, it says so at the end.
 
 **Leftovers** lists what has the identifier of an application that is nowhere on this Mac. An application on a disk that is not connected looks as if it is gone, so look before you remove.
 
@@ -44,7 +44,7 @@ It looks for settings, data, containers, caches, web data, logs, open windows, r
 
 ### What was not tried
 
-goneclean was tried on macOS 27.3 with applications that were made up for it, with a signed one, and with Homebrew. Moving containers was only tried with System Integrity Protection off, because nobody can give Full Disk Access to a program in a test. An update of macOS, a Mac with an Apple account, and an application on a second disk were not tried.
+goneclean was tried on macOS 27.3 with System Integrity Protection on and off, and on macOS 15.7 with it on, each time with applications that were made up for it, with a signed one, and with Homebrew. Moving containers was only tried with System Integrity Protection off, because nobody can give Full Disk Access to a program in a test. An update of macOS, a Mac with an Apple account, and an application on a second disk were not tried.
 
 ### In a terminal
 
@@ -68,7 +68,7 @@ goneclean hide Chess
 goneclean hide Chess --undo
 ```
 
-An application is given by its whole name, its identifier or its path. `remove` shows the list and asks first. `--keep` leaves a path of the list alone, and `--with` takes one along that only may belong to it.
+An application is given by its whole name, its identifier or its path. `remove` shows the list and asks first. `--keep` leaves a path of the list alone, `--with` takes one along that only may belong to it, `--quit` asks a running application to quit first, and `--yes` skips the question, which is needed without a terminal.
 
 `show`, `list`, `history` and `leftovers` have `--json`: one object for `show`, one on each line for the others. Each item of `show` has a `path`, a `kind`, its size in `bytes`, how many folders were `unread`, the `evidence` it was found by, whether it `hasDocuments` or `needsAdministrator`, and a `standing`: `chosen`, `offered` or `kept`, with a `reason`.
 
