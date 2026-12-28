@@ -200,7 +200,10 @@ codesign --force --sign - "$work/Of Root.app"
 sudo cp -R "$work/Of Root.app" /Applications/
 sudo mkdir -p "/Library/Application Support/org.example.ofroot" /Library/PrivilegedHelperTools
 echo root | sudo tee "/Library/Application Support/org.example.ofroot/file" > /dev/null
-sudo cp -R "$work/Of Root.app/Contents/MacOS/program" /Library/PrivilegedHelperTools/org.example.ofroot.service
+# The signature of a program in an application counts only there, and macOS does not start a copy of it.
+cp "$work/program" "$work/service"
+codesign --force --sign - --identifier org.example.ofroot.service "$work/service"
+sudo cp "$work/service" /Library/PrivilegedHelperTools/org.example.ofroot.service
 service=/Library/LaunchDaemons/org.example.ofroot.service.plist
 serves() {
   for _ in $(seq 100); do
