@@ -43,6 +43,8 @@ package struct Removal: Codable, Sendable, Identifiable {
   /// The folder that holds everything. In it each thing has its whole old path.
   package var folder: String
   package var folderIdentity: FileIdentity
+  /// What did not follow, although everything is where it belongs.
+  package var warnings: [String]?
 
   package init(
     format: Int, id: UUID, date: Date, name: String, identifier: String?, version: String?,
@@ -103,7 +105,8 @@ package protocol Surroundings: Sendable {
   /// Starts a job of launchd again.
   func start(jobAt path: String) -> Bool
   /// Tells macOS that settings on the disk are not the ones that it remembers.
-  func forgetSettings()
+  /// Says whether that is certain.
+  func forgetSettings() -> Bool
   func register(_ application: String)
   /// Asks for the password of an administrator, for exactly these moves.
   func moveAsAdministrator(_ errand: Errand) throws

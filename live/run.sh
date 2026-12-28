@@ -146,6 +146,13 @@ goneclean remove Locked --yes || fail "removing what is not locked anymore"
 goneclean put-back || fail "putting back settings"
 [ "$(defaults read org.example.locked key)" = first ] || fail "the settings are not back"
 
+for turn in $(seq 10); do
+  goneclean remove Locked --yes > /dev/null 2>&1 || fail "removing in turn $turn"
+  [ -z "$(defaults read org.example.locked key 2> /dev/null)" ] || fail "macOS still remembers the settings in turn $turn"
+  goneclean put-back > /dev/null || fail "putting back in turn $turn"
+  [ "$(defaults read org.example.locked key)" = first ] || fail "the settings are not back in turn $turn"
+done
+
 rm -rf /Applications/Locked.app
 goneclean leftovers | tee "$out/leftovers.txt"
 grep -q '^org.example.locked' "$out/leftovers.txt" || fail "what Locked left behind is not found"
@@ -195,24 +202,31 @@ sudo mkdir -p "/Library/Application Support/org.example.ofroot" /Library/Privile
 echo root | sudo tee "/Library/Application Support/org.example.ofroot/file" > /dev/null
 sudo cp -R "$work/Of Root.app/Contents/MacOS/program" /Library/PrivilegedHelperTools/org.example.ofroot.service
 service=/Library/LaunchDaemons/org.example.ofroot.service.plist
+serves() {
+  for _ in $(seq 100); do
+    if sudo launchctl print system/org.example.ofroot.service 2> /dev/null | grep -q '^	state = running'; then return 0; fi
+    sleep 0.2
+  done
+  sudo launchctl print system/org.example.ofroot.service >&2 || true
+  return 1
+}
 sudo tee "$service" > /dev/null << LIST
 <plist version="1.0"><dict><key>Label</key><string>org.example.ofroot.service</string><key>ProgramArguments</key><array><string>/Library/PrivilegedHelperTools/org.example.ofroot.service</string><string>wait</string></array><key>RunAtLoad</key><true/></dict></plist>
 LIST
 sudo chown -R root:wheel "/Applications/Of Root.app" "$service"
 sudo launchctl bootstrap system "$service"
-sleep 1
-pgrep -f org.example.ofroot.service > /dev/null || fail "the service does not run"
+serves || fail "the service does not run"
 places=("/Applications/Of Root.app" "/Library/Application Support/org.example.ofroot" "$service")
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/before"
 "$program" remove "Of Root" --yes --with /Library/PrivilegedHelperTools/org.example.ofroot.service --with "$service" | tee "$out/root.txt" || fail "removing what is of root"
 for path in "${places[@]}"; do if [ -e "$path" ]; then fail "$path is still there"; fi; done
 sleep 1
-if pgrep -f org.example.ofroot.service > /dev/null; then fail "the service still runs"; fi
+if sudo launchctl print system/org.example.ofroot.service > /dev/null 2>&1; then fail "launchd still has the service"; fi
+if ps axo command | grep -q '^/Library/PrivilegedHelperTools/org.example.ofroot.service'; then fail "the service still runs"; fi
 "$program" put-back || fail "putting back what is of root"
 sudo python3 "$here/snapshot.py" "${places[@]}" > "$work/back"
 diff "$work/before" "$work/back" || fail "what is of root is not the same"
-sleep 1
-pgrep -f org.example.ofroot.service > /dev/null || fail "the service does not run again"
+serves || fail "the service does not run again"
 
 open -n /Applications/goneclean.app
 sleep 10

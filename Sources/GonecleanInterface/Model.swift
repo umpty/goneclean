@@ -263,6 +263,7 @@ package final class Model {
       chosenRemoval = removal.id
       // Somebody who went to another page in the meantime stays there.
       if page == start { page = .removed }
+      warn(removal)
     } catch {
       work = nil
       await refresh()
@@ -313,11 +314,17 @@ package final class Model {
         chosenLeftover = done.identifier
         if page == .removed { page = .leftovers }
       }
+      warn(done)
     } catch {
       work = nil
       await refreshRemovals()
       report(error)
     }
+  }
+
+  private func warn(_ removal: Removal) {
+    guard let warning = removal.warnings?.first else { return }
+    problem = warning.prefix(1).uppercased() + warning.dropFirst()
   }
 
   private func report(_ error: any Error) {

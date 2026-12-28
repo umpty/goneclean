@@ -7,6 +7,8 @@ package struct Remover: Sendable {
   package let surroundings: any Surroundings
   private let now: @Sendable () -> Date
 
+  private static let remembers =
+    "macOS may still remember other settings, log out once before you open it"
   private static let record = "goneclean.json"
   private static let longestRecord = 16 << 20
 
@@ -150,7 +152,9 @@ package struct Remover: Sendable {
       throw error as? Refusal ?? .failed("\(error)")
     }
     clear("\(layout.home)/\(own)/removing/\(id.uuidString)")
-    if removal.entries.contains(where: { $0.kind == .settings }) { surroundings.forgetSettings() }
+    if removal.entries.contains(where: { $0.kind == .settings }), !surroundings.forgetSettings() {
+      removal.warnings = [Self.remembers]
+    }
     return removal
   }
 
@@ -252,9 +256,10 @@ package struct Remover: Sendable {
     } catch {
       throw error as? Refusal ?? .failed("\(error)")
     }
-    settle(removal)
+    let warnings = settle(removal)
     var done = removal
     done.state = .putBack
+    done.warnings = warnings.isEmpty ? nil : warnings
     do { try remember(done) } catch { throw .failed("\(error)") }
     clear(folder, removal.entries)
     clear("\(layout.home)/\(own)/removing/\(removal.id.uuidString)")
@@ -284,14 +289,20 @@ package struct Remover: Sendable {
   }
 
   /// What macOS has to know after things are back.
-  private func settle(_ removal: Removal) {
-    if removal.entries.contains(where: { $0.kind == .settings }) { surroundings.forgetSettings() }
+  @discardableResult
+  private func settle(_ removal: Removal) -> [String] {
+    var warnings: [String] = []
+    if removal.entries.contains(where: { $0.kind == .settings }), !surroundings.forgetSettings() {
+      warnings.append(Self.remembers)
+    }
     for entry in removal.entries where entry.kind == .application {
       surroundings.register(entry.path)
     }
-    for entry in removal.entries where entry.job != nil {
-      _ = surroundings.start(jobAt: entry.path)
+    for entry in removal.entries {
+      guard let job = entry.job, !surroundings.start(jobAt: entry.path) else { continue }
+      warnings.append("the agent \(Words.plain(job)) starts at the next login")
     }
+    return warnings
   }
 
   // MARK: Memory

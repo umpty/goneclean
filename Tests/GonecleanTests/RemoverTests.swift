@@ -15,14 +15,18 @@ private final class Around: Surroundings {
   /// Folders that only an administrator may change, or nothing when he says no.
   let closed: [String]?
   let layout: Layout
+  /// Whether macOS does what it is asked.
+  let follows: Bool
 
   init(
     _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
+    follows: Bool = true,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
     layout = stage.layout
     self.closed = closed
+    self.follows = follows
     self.running = running
     self.beforeTrash = beforeTrash
   }
@@ -46,9 +50,12 @@ private final class Around: Surroundings {
   func process(ofJob label: String) -> Int32? { label == "org.example.job" ? 3 : nil }
   func start(jobAt path: String) -> Bool {
     note("start \((path as NSString).lastPathComponent)")
-    return true
+    return follows
   }
-  func forgetSettings() { note("forget") }
+  func forgetSettings() -> Bool {
+    note("forget")
+    return follows
+  }
   func register(_ application: String) { note("register") }
 
   func moveAsAdministrator(_ errand: Errand) throws {
@@ -187,6 +194,20 @@ struct RemoverTests {
     #expect(throws: Refusal.self) { try remover.remove(finding, confirmed: chosen(finding)) }
     #expect(try files(stage)["home/Documents/org.example.writer/letter"] != nil)
     #expect(try files(stage)["Applications/Writer.app"] != nil)
+  }
+
+  @Test func saysWhenMacOSDoesNotFollow() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let good = Remover(layout: stage.layout, surroundings: Around(stage))
+    let first = try good.remove(finding, confirmed: chosen(finding))
+    #expect(first.warnings == nil)
+    #expect(try good.putBack(first).warnings == nil)
+    let bad = Remover(layout: stage.layout, surroundings: Around(stage, follows: false))
+    let second = try bad.remove(await stage.find("Writer"), confirmed: chosen(finding))
+    #expect(second.warnings?.count == 1)
+    let warnings = try #require(try bad.putBack(second).warnings)
+    #expect(warnings.count == 2 && warnings[1].contains("org.example.job"))
   }
 
   @Test func refusesWhatStays() async throws {

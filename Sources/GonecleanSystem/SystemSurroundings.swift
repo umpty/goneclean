@@ -67,10 +67,18 @@ package struct SystemSurroundings: Surroundings {
     Tool.run("/bin/launchctl", words, patience: Self.patience)?.status == 0
   }
 
-  package func forgetSettings() {
-    guard layout.isReal else { return }
-    // cfprefsd keeps settings in memory and would write them back. launchd starts it again when it is needed.
-    _ = Tool.run("/usr/bin/killall", ["-u", NSUserName(), "cfprefsd"], patience: Self.patience)
+  package func forgetSettings() -> Bool {
+    guard layout.isReal else { return true }
+    // cfprefsd keeps settings in memory. It writes what it still has and ends when it is asked to, and launchd starts it
+    // again when it is needed. Until it has ended it answers from its memory.
+    let services = Processes.all().filter { $0.path == "/usr/sbin/cfprefsd" }.map(\.process)
+      .filter { kill($0, SIGTERM) == 0 }
+    let end = ContinuousClock.now + .seconds(Self.patience)
+    while services.contains(where: { kill($0, 0) == 0 }) {
+      guard ContinuousClock.now < end else { return false }
+      usleep(10_000)
+    }
+    return true
   }
 
   package func register(_ application: String) {
