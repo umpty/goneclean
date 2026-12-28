@@ -67,7 +67,11 @@ for _ in $(seq 120); do
   [ "$(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"' 2> /dev/null || echo 0)" -gt 0 ] && break
   sleep 5
 done
-mdimport /Applications/Twice.app ~/Downloads/Twice.app 2> /dev/null; sleep 10
+mdimport /Applications/Twice.app ~/Downloads/Twice.app 2> /dev/null
+for _ in $(seq 60); do
+  [ "$(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)" -ge 2 ] && break
+  sleep 5
+done
 echo "spotlight: $(mdutil -s / 2>&1 | tail -1), applications known: $(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"')"
 echo "twice known: $(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)"
 check "2b settings with a second copy outside the folders of applications stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
