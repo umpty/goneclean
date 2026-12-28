@@ -15,18 +15,20 @@ private final class Around: Surroundings {
   /// Folders that only an administrator may change, or nothing when he says no.
   let closed: [String]?
   let layout: Layout
+  let whenForgetting: (@Sendable () -> Void)?
   /// Whether macOS does what it is asked.
   let follows: Bool
 
   init(
     _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
-    follows: Bool = true,
+    follows: Bool = true, whenForgetting: (@Sendable () -> Void)? = nil,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
     layout = stage.layout
     self.closed = closed
     self.follows = follows
+    self.whenForgetting = whenForgetting
     self.running = running
     self.beforeTrash = beforeTrash
   }
@@ -54,6 +56,7 @@ private final class Around: Surroundings {
   }
   func forgetSettings() -> Bool {
     note("forget")
+    whenForgetting?()
     return follows
   }
   func register(_ application: String) { note("register") }
@@ -208,6 +211,45 @@ struct RemoverTests {
     #expect(second.warnings?.count == 1)
     let warnings = try #require(try bad.putBack(second).warnings)
     #expect(warnings.count == 2 && warnings[1].contains("org.example.job"))
+  }
+
+  @Test func bringsTheSettingsBackBeforeTheApplication() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let removal = try Remover(layout: stage.layout, surroundings: Around(stage))
+      .remove(finding, confirmed: chosen(finding))
+    let application = "\(stage.root)/Applications/Writer.app"
+    let settings = "\(stage.root)/\(library)/Preferences/org.example.writer.plist"
+    let seen = Mutex<[Bool]>([])
+    let around = Around(
+      stage,
+      whenForgetting: {
+        let there = [settings, application].map { FileManager.default.fileExists(atPath: $0) }
+        seen.withLock { $0 += there }
+      })
+    _ = try Remover(layout: stage.layout, surroundings: around).putBack(removal)
+    #expect(seen.withLock { $0 } == [true, false])
+    #expect(FileManager.default.fileExists(atPath: application))
+  }
+
+  @Test func bringsNothingBackWhenTheApplicationCannotCome() async throws {
+    let stage = try writer()
+    let finding = try await stage.find("Writer")
+    let removal = try Remover(layout: stage.layout, surroundings: Around(stage))
+      .remove(finding, confirmed: chosen(finding))
+    let before = try files(stage)
+    let application = "\(stage.root)/Applications/Writer.app"
+    let around = Around(
+      stage,
+      whenForgetting: {
+        try? FileManager.default.createDirectory(
+          atPath: application, withIntermediateDirectories: false)
+      })
+    let remover = Remover(layout: stage.layout, surroundings: around)
+    #expect(throws: Refusal.self) { try remover.putBack(removal) }
+    try FileManager.default.removeItem(atPath: application)
+    #expect(try files(stage) == before)
+    #expect(remover.isThere(removal))
   }
 
   @Test func refusesWhatStays() async throws {

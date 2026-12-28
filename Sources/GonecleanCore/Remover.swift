@@ -251,12 +251,12 @@ package struct Remover: Sendable {
     }
     guard occupied.isEmpty else { throw .occupied(occupied) }
 
+    let warnings: [String]
     do {
-      try carry(coming.reversed(), removal)
+      warnings = try bringBack(coming, removal)
     } catch {
       throw error as? Refusal ?? .failed("\(error)")
     }
-    let warnings = settle(removal)
     var done = removal
     done.state = .putBack
     done.warnings = warnings.isEmpty ? nil : warnings
@@ -264,6 +264,33 @@ package struct Remover: Sendable {
     clear(folder, removal.entries)
     clear("\(layout.home)/\(own)/removing/\(removal.id.uuidString)")
     return done
+  }
+
+  /// Settings come first and the application last. One that is opened before macOS reads its settings again would begin
+  /// with none, and write those over the ones that are back.
+  private func bringBack(_ coming: [Move], _ removal: Removal) throws -> [String] {
+    let applications = Set(removal.entries.filter { $0.kind == .application }.map(\.path))
+    let last = coming.filter { applications.contains($0.to) }
+    let first = coming.filter { !applications.contains($0.to) }
+    // The password is asked for once, so what needs it goes together.
+    guard !last.isEmpty, !first.isEmpty,
+      !(last.contains(where: \.needsAdministrator) && first.contains(where: \.needsAdministrator))
+    else {
+      try carry(coming, removal)
+      return settle(removal)
+    }
+    try carry(first, removal)
+    let isForgotten =
+      !removal.entries.contains { $0.kind == .settings } || surroundings.forgetSettings()
+    do {
+      try carry(last, removal)
+    } catch {
+      do { try carry(first.reversed().map(\.reversed), removal) } catch let second {
+        throw Refusal.stuck("\(error), \(second)", removal.id)
+      }
+      throw error
+    }
+    return (isForgotten ? [] : [Self.remembers]) + follow(removal)
   }
 
   /// Whether it can still be put back, as far as the Trash can be read.
@@ -295,6 +322,12 @@ package struct Remover: Sendable {
     if removal.entries.contains(where: { $0.kind == .settings }), !surroundings.forgetSettings() {
       warnings.append(Self.remembers)
     }
+    return warnings + follow(removal)
+  }
+
+  /// The application is registered and its agents run again.
+  private func follow(_ removal: Removal) -> [String] {
+    var warnings: [String] = []
     for entry in removal.entries where entry.kind == .application {
       surroundings.register(entry.path)
     }
