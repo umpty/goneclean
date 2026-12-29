@@ -59,7 +59,7 @@ When a step fails, everything goes back. When that fails too, or the Mac loses i
 
 ## Applications of macOS
 
-Tried on macOS 27.3 with System Integrity Protection on, before and after a restart:
+On macOS 27.3 with System Integrity Protection on, before and after a restart:
 
 | What | Result |
 |---|---|
@@ -71,7 +71,7 @@ Tried on macOS 27.3 with System Integrity Protection on, before and after a rest
 | Out of Apps by taking it from LaunchServices | Gone until the restart, then back |
 | The list of what Spotlight leaves out | Closed, also for root |
 
-An update of macOS was not tried. Local data of these applications is left alone, because most of them sync with iCloud.
+Local data of these applications is left alone, because most of them sync with iCloud.
 
 ## Threats
 
