@@ -357,6 +357,27 @@ struct ReviewTests {
     #expect(FileManager.default.fileExists(atPath: "\(stage.root)/Applications/Writer.app"))
   }
 
+  @Test func findsCopiesInTheHomeFolderWithoutSpotlight() throws {
+    let stage = try Stage()
+    let downloaded = try stage.bundle("home/Downloads/old/Twice.app", "org.example.twice")
+    try stage.bundle("home/Library/Caches/Cached.app", "org.example.cached")
+    try stage.bundle("home/.Trash/Gone.app", "org.example.gone")
+    try stage.bundle("home/code/node_modules/Module.app", "org.example.module")
+    let found = Copies.search([stage.layout.home], skipping: ["Library"])
+    #expect(found.paths == [downloaded])
+    #expect(found.isComplete)
+  }
+
+  @Test func saysWhenItCouldNotLookEverywhereForCopies() throws {
+    let stage = try Stage()
+    for number in 0..<5 { try stage.file("home/Documents/d\(number)/f") }
+    #expect(!Copies.search([stage.layout.home], limit: 3).isComplete)
+    let closed = "\(stage.layout.home)/Documents/d0"
+    #expect(unsafe chmod(closed, 0o000) == 0)
+    defer { unsafe chmod(closed, 0o700) }
+    #expect(!Copies.search([stage.layout.home]).isComplete)
+  }
+
   @Test func theNoteAboutMissingCopiesIsShort() {
     #expect(Words.reason(.unsure).count <= 20)
   }

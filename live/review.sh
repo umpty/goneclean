@@ -136,9 +136,11 @@ launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
 
 echo "== 3d the own folder cannot be written"
 start
-chmod 500 "$L/Application Support/goneclean"
-"$G" remove Agt --yes --quit > "$work/3d.txt" 2>&1
-chmod 700 "$L/Application Support/goneclean"
+own="$L/Application Support/goneclean"
+mkdir -p "$own/removals" "$own/removing"
+chmod 500 "$own" "$own/removals" "$own/removing"
+if "$G" remove Agt --yes --quit > "$work/3d.txt" 2>&1; then no "3d it removed without a record"; fi
+chmod 700 "$own" "$own/removals" "$own/removing"
 tail -1 "$work/3d.txt"
 check "3d the agent runs and the application is there after a refusal" '[ "$(loaded org.te.agt.bg)" = yes ] && [ -e /Applications/Agt.app ]'
 launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
@@ -177,8 +179,8 @@ sudo launchctl bootout system/org.tq.svc.in 2> /dev/null
 echo "== 7 several applications taken out of the Dock and back"
 dock() { defaults read com.apple.dock persistent-apps | grep bundle-identifier; }
 dock > "$work/dock1"
-for name in Notes Calendar Maps; do "$G" hide "$name" > /dev/null 2>&1 || no "7 hiding $name"; done
-for name in Notes Calendar Maps; do "$G" hide "$name" --undo > /dev/null 2>&1 || no "7 bringing back $name"; done
+for name in Notes Calendar Maps; do "$G" hide "$name" > "$work/7.txt" 2>&1 || { no "7 hiding $name"; tail -2 "$work/7.txt"; }; done
+for name in Notes Calendar Maps; do "$G" hide "$name" --undo > "$work/7.txt" 2>&1 || { no "7 bringing back $name"; tail -2 "$work/7.txt"; }; done
 sleep 3
 dock > "$work/dock2"
 check "7 the Dock is in the same order" 'diff "$work/dock1" "$work/dock2" > /dev/null'

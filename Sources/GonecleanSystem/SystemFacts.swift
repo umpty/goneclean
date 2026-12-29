@@ -12,17 +12,37 @@ package struct SystemFacts: Sendable {
 
   package init(layout: Layout) { self.layout = layout }
 
-  /// Applications that Spotlight knows, wherever they are, and whether it could be asked. Spotlight that is off,
-  /// fails or takes too long knows nothing, and that is said and not taken for an answer.
+  /// Applications that lie outside the folders for applications: what Spotlight knows, and what is found by looking.
+  /// Spotlight that is off, fails or takes too long knows nothing, and that is said and not taken for an answer.
   package func applicationsElsewhere() -> (paths: [String], isComplete: Bool) {
     guard layout.isReal else { return ([], true) }
+    let found = Copies.search(
+      [layout.home, "/Users/Shared", "/opt"] + Self.disks(),
+      skipping: ["Library", "Music", "Movies", "Pictures"])
     let answer = Tool.run(
       "/usr/bin/mdfind", ["-0", "kMDItemContentType == 'com.apple.application-bundle'"],
       patience: Self.patience)
-    guard let answer, answer.status == 0 else { return ([], false) }
-    let paths = answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
+    guard let answer, answer.status == 0 else { return (found.paths, false) }
+    let known = answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
       .filter { path in !path.dropLast(4).contains(".app/") }
-    return (paths, !paths.isEmpty)
+    return (known + found.paths, !known.isEmpty && found.isComplete)
+  }
+
+  /// Other disks of this Mac that can be written to. A disk image of an installer cannot, and a server is not asked.
+  private static func disks() -> [String] {
+    let keys: [URLResourceKey] = [.volumeIsLocalKey, .volumeIsReadOnlyKey]
+    let all =
+      FileManager.default.mountedVolumeURLs(
+        includingResourceValuesForKeys: keys, options: .skipHiddenVolumes) ?? []
+    return all.compactMap { url in
+      let values = try? url.resourceValues(forKeys: Set(keys))
+      var path = url.path(percentEncoded: false)
+      if path.hasSuffix("/") { path.removeLast() }
+      guard path.hasPrefix("/Volumes/"), values?.volumeIsLocal == true,
+        values?.volumeIsReadOnly == false
+      else { return nil }
+      return path
+    }
   }
 
   /// The copies of an application that LaunchServices knows, by its identifier, in the Trash or not.
