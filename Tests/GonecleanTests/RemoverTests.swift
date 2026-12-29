@@ -18,6 +18,7 @@ private final class Around: Surroundings {
   /// The labels of services of root that run.
   let daemons: Set<String>
   let whenForgetting: (@Sendable () -> Void)?
+  let whenEnding: (@Sendable () -> Void)?
   /// Whether the administrator ends after his work without a word.
   let isCutOff: Bool
   /// Whether macOS does what it is asked.
@@ -26,7 +27,7 @@ private final class Around: Surroundings {
   init(
     _ stage: Stage, running: [RunningProgram] = [], closed: [String]? = nil,
     isCutOff: Bool = false, follows: Bool = true, daemons: Set<String> = [],
-    whenForgetting: (@Sendable () -> Void)? = nil,
+    whenForgetting: (@Sendable () -> Void)? = nil, whenEnding: (@Sendable () -> Void)? = nil,
     beforeTrash: (@Sendable (String) throws -> Void)? = nil
   ) {
     home = stage.layout.home
@@ -36,6 +37,7 @@ private final class Around: Surroundings {
     self.daemons = daemons
     self.isCutOff = isCutOff
     self.whenForgetting = whenForgetting
+    self.whenEnding = whenEnding
     self.running = running
     self.beforeTrash = beforeTrash
   }
@@ -54,6 +56,7 @@ private final class Around: Surroundings {
 
   func end(job label: String) -> Bool {
     note("end \(label)")
+    whenEnding?()
     return true
   }
   func process(ofJob label: String) -> Int32? { label == "org.example.job" ? 3 : nil }
@@ -222,6 +225,27 @@ struct RemoverTests {
     #expect(second.warnings?.count == 1)
     let warnings = try #require(try bad.putBack(second).warnings)
     #expect(warnings.count == 2 && warnings[1].contains("org.example.job"))
+  }
+
+  /// The record is written before the first change, and again when it knows which agents were ended.
+  @Test func writesTheRecordBeforeAndAfterTheAgentsWereEnded() async throws {
+    final class Holder: @unchecked Sendable { var remover: Remover? }
+    let stage = try writer()
+    let holder = Holder()
+    let seen = Mutex<[Bool]>([])
+    let around = Around(
+      stage,
+      beforeTrash: { _ in
+        let all = holder.remover?.removals().all ?? []
+        seen.withLock {
+          $0 = [all.count == 1, all.first?.entries.contains { $0.job != nil } == true]
+        }
+      })
+    let remover = Remover(layout: stage.layout, surroundings: around)
+    holder.remover = remover
+    let finding = try await stage.find("Writer")
+    _ = try remover.remove(finding, confirmed: chosen(finding))
+    #expect(seen.withLock { $0 } == [true, true])
   }
 
   @Test func bringsTheSettingsBackBeforeTheApplication() async throws {
