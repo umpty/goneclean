@@ -50,7 +50,8 @@ package final class Model {
 
   package struct Gone: Identifiable {
     package let removal: Removal
-    package let isThere: Bool
+    package let availability: Remover.Availability
+    package var isThere: Bool { availability == .there }
     package var id: UUID { removal.id }
   }
 
@@ -149,7 +150,7 @@ package final class Model {
 
   private func refreshRemovals() async {
     gone = await desk.removals().filter { $0.removal.state != .putBack }.map {
-      Gone(removal: $0.removal, isThere: $0.isThere)
+      Gone(removal: $0.removal, availability: $0.availability)
     }
     if let chosenRemoval, !gone.contains(where: { $0.id == chosenRemoval }) {
       self.chosenRemoval = nil
@@ -337,4 +338,5 @@ package final class Model {
   package func icon(of path: String) -> NSImage { desk.icon(of: path) }
   package func reveal(_ path: String) { desk.reveal(path) }
   package func openAccessSettings() { desk.openAccessSettings() }
+  package func openLoginItemsSettings() { desk.openLoginItemsSettings() }
 }

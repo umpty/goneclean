@@ -61,5 +61,19 @@ case "tree":
     for child in children(element) { show(child, depth + 1) }
   }
   show(root, 0)
+case "resize":
+  let window = wait("window") { role($0) == kAXWindowRole }
+  var size = CGSize(width: Double(words[1]) ?? 817, height: Double(words[2]) ?? 496)
+  guard let wanted = AXValueCreate(.cgSize, &size) else { exit(1) }
+  AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, wanted)
+case "wide":
+  // The text is there, and has at least this much room, so that it can be read.
+  let element = wait(words[1]) { role($0) == kAXStaticTextRole && texts($0).contains { $0.contains(words[1]) } }
+  var size = CGSize.zero
+  guard let found = value(element, kAXSizeAttribute), CFGetTypeID(found) == AXValueGetTypeID(),
+    AXValueGetValue(found as! AXValue, .cgSize, &size)
+  else { exit(1) }
+  print("\(words[1]): \(Int(size.width)) wide")
+  if size.width < (Double(words[2]) ?? 100) { exit(1) }
 default: exit(2)
 }

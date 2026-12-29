@@ -16,13 +16,13 @@ The application is not signed with an Apple certificate. When the disk image was
 
 Choose an application on the left. On the right is everything that was found, in groups:
 
-- **Belongs to it**: it has the identifier of the application, and no other copy or application uses it. goneclean looks for copies in the folders for applications, inside other applications, and wherever Spotlight knows one. When Spotlight cannot be asked, nothing but the application itself goes, and the list says so. This goes.
+- **Belongs to it**: it has the identifier of the application, and no other copy or application uses it. goneclean looks for copies in the folders for applications, inside other applications (at most 3000 folders in each, and it says when there were more), where Spotlight knows one, and where LaunchServices knows one. Shared settings and data only go when this is the last copy. When Spotlight cannot be asked, nothing but the application itself goes, and the list says so. This goes.
 - **May belong to it**: its name only begins with the identifier, or it is a container with documents in it. This goes only when you check it.
 - **Stays**: another application or macOS uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it, or no other copy could be looked for. It says which.
 - **Has only the same name**: a folder that is called like the application, or like the name inside it. A name proves nothing, so it stays.
 - **Not looked at**: what macOS did not allow to read.
 
-**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. It finds the folder again after a restart, also when the Trash gave it another name, and says "not found" when it is not there. A folder that was removed in the meantime comes back with the rights, flags and attributes that it had, and its owner when an administrator makes it. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back. Settings come back before the application, and macOS is made to forget what it remembers of them first. A service or an agent runs again only when it ran before, also one inside the application that was ended so that it could quit. When it cannot be sure of that, or an agent does not start again, it says so at the end.
+**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. After a restart macOS lets a program into the Trash only with Full Disk Access: without it goneclean says that the Trash cannot be read, and never "not found". It says so already when you remove, and the window has a button to the setting. With the access it finds the folder again, also when the Trash gave it another name, and says "not found" only when it is not there. A folder that was removed in the meantime comes back with the rights, flags and attributes that it had, and its owner when an administrator makes it. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back. Settings come back before the application, and macOS is made to forget what it remembers of them first. A service or an agent runs again only when it ran before, also one inside the application that was ended so that it could quit. When it cannot be sure of that, or an agent does not start again, it says so at the end.
 
 **Leftovers** lists what has the identifier of an application that is nowhere on this Mac. An application on a disk that is not connected looks as if it is gone, so look before you remove.
 
@@ -32,13 +32,13 @@ It looks for settings, data, containers, caches, web data, logs, open windows, r
 
 ### Permissions
 
-- **Full Disk Access** is not needed, but without it macOS does not let goneclean move or measure containers, where applications from the App Store keep everything. They then stay, and the list says so. Turn it on for goneclean in System Settings, Privacy & Security, Full Disk Access. For the command it is the terminal that needs it.
+- **Full Disk Access** is needed to put something back after a restart, and for containers, where applications from the App Store keep everything. Without it containers stay, and the list says so. Turn it on for goneclean in System Settings, Privacy & Security, Full Disk Access. For the command it is the terminal that needs it.
 - **The password of an administrator** is asked for when something in the list belongs to one, such as an application that an installer put there, or a service. macOS asks for it, for exactly the paths in the list. Without it nothing is removed at all.
 
 ### What it cannot remove
 
 - Parts of macOS.
-- A login item that somebody added in System Settings: it stays there as an item without a path, and works again when the application is back.
+- A login item that somebody added in System Settings: it stays there as an item without a path, and works again when the application is back. goneclean says so after each removal, and the window has a button to Login Items.
 - An application with a system extension, such as some VPN programs. Use its own uninstaller, or move it to the Trash in the Finder.
 - An application that is not in `/Applications` or `~/Applications`, or on another disk.
 - What an application keeps in a folder with only its name, such as `~/Library/Application Support/TextTool`. It is listed, and you decide in the Finder.

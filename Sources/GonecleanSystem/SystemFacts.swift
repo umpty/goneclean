@@ -25,6 +25,13 @@ package struct SystemFacts: Sendable {
     return (paths, !paths.isEmpty)
   }
 
+  /// The copies of an application that LaunchServices knows, by its identifier, in the Trash or not.
+  package func copies(of identifier: String) -> [String] {
+    guard layout.isReal else { return [] }
+    return NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier)
+      .map { $0.path(percentEncoded: false) }
+  }
+
   /// Whether there is a program or a plug-in with an identifier somewhere, also on another disk that is connected.
   package func knows(_ identifier: Identifier) -> Bool {
     guard layout.isReal else { return false }

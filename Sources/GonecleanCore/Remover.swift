@@ -108,9 +108,57 @@ package struct Remover: Sendable {
     }
   }
 
+  /// A removal whose record is written and in which nothing has moved yet.
+  package struct Pending: Sendable {
+    fileprivate let removal: Removal
+    fileprivate let stage: Folder
+    fileprivate let jobs: [Restart]
+  }
+
   private func carryOut(
     _ subject: Subject, _ confirmed: [Item], ended: [Restart]
   ) throws(Refusal) -> Removal {
+    let pending: Pending
+    do { pending = try prepare(subject, confirmed, ended: ended) } catch {
+      restart(ended)
+      throw error
+    }
+    return try perform(pending)
+  }
+
+  /// Writes the record, and does nothing else. `jobs` are the jobs that will be ended by the caller next, so that
+  /// the record knows about them before they are.
+  package func begin(
+    _ finding: Finding, confirmed: [Item], jobs: [Restart]
+  ) throws(Refusal) -> Pending {
+    try check(finding, confirmed, isQuitting: true)
+    return try prepare(Subject(finding.application), confirmed, ended: jobs)
+  }
+
+  /// Takes back everything that `begin` did: the jobs run again and the record goes.
+  package func abandon(_ pending: Pending) {
+    restart(pending.jobs)
+    forget(pending.removal)
+    clear(pending.stage.path)
+    clear("\(layout.home)/\(own)/removing/\(pending.removal.id.uuidString)")
+  }
+
+  /// Moves everything, after the application was asked to quit.
+  package func perform(_ pending: Pending, of finding: Finding) throws(Refusal) -> Removal {
+    do {
+      try checkRunning(
+        finding.application.path,
+        finding.items.filter { pending.removal.entries.map(\.path).contains($0.path) })
+    } catch {
+      abandon(pending)
+      throw error
+    }
+    return try perform(pending)
+  }
+
+  private func prepare(
+    _ subject: Subject, _ confirmed: [Item], ended: [Restart]
+  ) throws(Refusal) -> Pending {
     let home: Folder
     let stage: Folder
     let id = UUID()
@@ -140,9 +188,16 @@ package struct Remover: Sendable {
       try remember(removal)
     } catch {
       clear(stage.path)
+      clear("\(layout.home)/\(own)/removing/\(id.uuidString)")
       throw .failed("\(error)")
     }
+    return Pending(removal: removal, stage: stage, jobs: ended)
+  }
 
+  private func perform(_ pending: Pending) throws(Refusal) -> Removal {
+    var removal = pending.removal
+    let stage = pending.stage
+    let id = removal.id
     do {
       for index in removal.entries.indices {
         let entry = removal.entries[index]
@@ -349,7 +404,18 @@ package struct Remover: Sendable {
   }
 
   /// Whether it can still be put back, as far as the Trash can be read.
-  package func isThere(_ removal: Removal) -> Bool { (try? locate(removal)) != nil }
+  package func isThere(_ removal: Removal) -> Bool { availability(of: removal) == .there }
+
+  /// Where the removal is. A Trash that cannot be read is not a Trash that is empty.
+  package enum Availability: Equatable, Sendable { case there, notFound, unreadable }
+
+  package func availability(of removal: Removal) -> Availability {
+    do { _ = try locate(removal) } catch {
+      if case .unreadable = error { return .unreadable }
+      return .notFound
+    }
+    return .there
+  }
 
   /// Where the folder is now: in the Trash, or still at the place where it was filled.
   private func locate(_ removal: Removal) throws(Refusal) -> String {
@@ -387,7 +453,9 @@ package struct Remover: Sendable {
         return place
       }
     }
-    if let refused { throw .failed(refused.description) }
+    if let refused {
+      throw refused.isRefused ? .unreadable(refused.path) : .failed(refused.description)
+    }
     throw .gone(removal.folder)
   }
 

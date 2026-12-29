@@ -156,6 +156,8 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
   case stuck(String, UUID)
   case occupied([String])
   case gone(String)
+  /// macOS does not let this program read the folder, which is not the same as the folder not being there.
+  case unreadable(String)
   case alreadyBack
   case newer
 
@@ -177,6 +179,8 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
       "\(Words.plain(text)), and not everything could be moved back. goneclean put-back \(id) tries again"
     case .occupied(let paths): "something else is there now: \(list(paths)). Nothing was changed"
     case .gone(let path): "\(Words.plain(path)) is not found in the Trash. Nothing was changed"
+    case .unreadable(let path):
+      "macOS does not let goneclean read \(Words.plain(path)), so nothing was put back. Turn on Full Disk Access for goneclean in System Settings, Privacy & Security, or move the folder out of the Trash yourself. Nothing was changed"
     case .alreadyBack: "it was put back already"
     case .newer: "a newer goneclean removed it, use that one"
     }

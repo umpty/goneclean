@@ -15,9 +15,13 @@ package struct FileProblem: Error, Equatable, CustomStringConvertible {
   package var isRefused: Bool { code == EPERM || code == EACCES }
   package var isLink: Bool { code == ELOOP }
 
+  /// Not a code of the system: there was more than was looked through.
+  package static let tooMuch: Int32 = 100_001
+
   package var reason: String {
+    if code == Self.tooMuch { return "too much to look through, a copy inside it may be missed" }
     // SAFETY: strerror returns a string that ends with zero, and it is copied at once.
-    unsafe String(cString: strerror(code))
+    return unsafe String(cString: strerror(code))
   }
 
   package var description: String { "\(path): \(reason)" }

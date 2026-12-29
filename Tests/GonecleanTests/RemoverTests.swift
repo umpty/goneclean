@@ -291,6 +291,26 @@ struct RemoverTests {
     #expect(FileManager.default.fileExists(atPath: "\(place)/Writer.app"))
   }
 
+  @Test(arguments: [true, false]) func startsAServiceOfRootOnlyWhenItRanBefore(_ ran: Bool)
+    async throws
+  {
+    let stage = try writer()
+    let programs = "\(stage.root)/Applications/Writer.app/Contents/MacOS/program"
+    try stage.list(
+      "Library/LaunchDaemons/org.example.daemon.plist",
+      ["Label": "org.example.daemon", "Program": programs])
+    let folder = "\(stage.root)/Library/LaunchDaemons"
+    #expect(unsafe chmod(folder, 0o500) == 0)
+    defer { unsafe chmod(folder, 0o700) }
+    let found = try await stage.find("Writer")
+    let around = Around(stage, closed: [folder], daemons: ran ? ["org.example.daemon"] : [])
+    let remover = Remover(layout: stage.layout, surroundings: around)
+    let removal = try remover.remove(found, confirmed: chosen(found))
+    #expect(removal.entries.contains { $0.job == "org.example.daemon" } == ran)
+    _ = try remover.putBack(removal)
+    #expect(around.calls.withLock { $0 }.contains("daemon org.example.daemon.plist") == ran)
+  }
+
   @Test func theAdministratorEndsTheMemoryBeforeTheApplicationComes() throws {
     let stage = try Stage()
     let settings = try stage.file("from/Library/Preferences/a.plist")
