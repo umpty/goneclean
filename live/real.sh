@@ -30,7 +30,13 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 try() { # name url kind process
   local name=$1 url=$2 kind=$3 process=$4 file="$work/$1.$3" app
   echo "== $name"
-  echo "downloading $url"; fetch "$file" "$url" || { echo "SKIP $name: no download"; return; }
+  if [ -f "dl/$name.$kind" ]; then
+    echo "using the file that came with the run"
+    cp "dl/$name.$kind" "$file"
+  else
+    echo "downloading $url"
+    fetch "$file" "$url" || { echo "SKIP $name: no download"; return; }
+  fi
   if [ "$kind" = zip ]; then ditto -x -k "$file" /Applications; else install_dmg "$file" || { no "$name install"; return; }; fi
   app=$(ls -d /Applications/*.app | grep -i "$name" | head -1)
   [ -n "$app" ] || { no "$name is not in Applications"; return; }
@@ -70,10 +76,11 @@ PY
 }
 
 mdutil -s / 2>&1 | tail -1
-fetch "$work/rect.json" https://api.github.com/repos/rxhanson/Rectangle/releases/latest
+[ -d dl ] || fetch "$work/rect.json" https://api.github.com/repos/rxhanson/Rectangle/releases/latest
 rect=$(python3 -c 'import json,sys; print(next(a["browser_download_url"] for a in json.load(open(sys.argv[1]))["assets"] if a["name"].endswith((".dmg",".zip"))))' "$work/rect.json" 2> /dev/null)
-vlc=$(curl -fsSL https://get.videolan.org/vlc/last/macosx/ | grep -o 'vlc-[0-9.]*-arm64\.dmg' | head -1)
-try Rectangle "$rect" "${rect##*.}" Rectangle
+vlc=""
+[ -d dl ] || vlc=$(curl -fsSL --max-time 60 https://get.videolan.org/vlc/last/macosx/ | grep -o 'vlc-[0-9.]*-arm64\.dmg' | head -1)
+try Rectangle "$rect" dmg Rectangle
 try VLC "https://get.videolan.org/vlc/last/macosx/$vlc" dmg VLC
 try Firefox "https://download.mozilla.org/?product=firefox-latest&os=osx&lang=en-US" dmg firefox
 echo "done status $status"
