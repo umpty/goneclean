@@ -378,6 +378,22 @@ struct ReviewTests {
     #expect(!Copies.search([stage.layout.home]).isComplete)
   }
 
+  @Test func doesNotWaitForEverWhenMacOSDoesNotAnswer() {
+    let began = ContinuousClock.now
+    let slow = Copies.within(0.2) { found in
+      found("/first.app")
+      Thread.sleep(forTimeInterval: 3)
+      return true
+    }
+    #expect(ContinuousClock.now - began < .seconds(2))
+    #expect(slow.paths == ["/first.app"] && !slow.isComplete)
+    let quick = Copies.within(2) { found in
+      found("/first.app")
+      return true
+    }
+    #expect(quick.paths == ["/first.app"] && quick.isComplete)
+  }
+
   @Test func theNoteAboutMissingCopiesIsShort() {
     #expect(Words.reason(.unsure).count <= 20)
   }

@@ -7,6 +7,8 @@ import GonecleanFiles
 /// What macOS knows about applications. It only answers for the real Mac.
 package struct SystemFacts: Sendable {
   private static let patience: TimeInterval = 10
+  /// Long enough to answer a question of macOS.
+  private static let question: TimeInterval = 30
 
   private let layout: Layout
 
@@ -16,9 +18,12 @@ package struct SystemFacts: Sendable {
   /// Spotlight that is off, fails or takes too long knows nothing, and that is said and not taken for an answer.
   package func applicationsElsewhere() -> (paths: [String], isComplete: Bool) {
     guard layout.isReal else { return ([], true) }
-    let found = Copies.search(
-      [layout.home, "/Users/Shared", "/opt"] + Self.disks(),
-      skipping: ["Library", "Music", "Movies", "Pictures"])
+    // The home folder comes last, because macOS may ask about it.
+    let roots = ["/Users/Shared", "/opt"] + Self.disks() + [layout.home]
+    let found = Copies.within(Self.question) { add in
+      Copies.search(roots, skipping: ["Library", "Music", "Movies", "Pictures"], found: add)
+        .isComplete
+    }
     let answer = Tool.run(
       "/usr/bin/mdfind", ["-0", "kMDItemContentType == 'com.apple.application-bundle'"],
       patience: Self.patience)
