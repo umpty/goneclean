@@ -43,10 +43,6 @@ It looks for settings, data, containers, caches, web data, logs, open windows, r
 - An application that is not in `/Applications` or `~/Applications`, or on another disk.
 - What an application keeps in a folder with only its name, such as `~/Library/Application Support/TextTool`. It is listed, and you decide in the Finder.
 
-### What was not tried
-
-goneclean was tried on macOS 27.3 with System Integrity Protection on and off, and on macOS 15.7 with it on, each time with applications that were made up for it, with a signed one, and with Homebrew. Moving containers was only tried with System Integrity Protection off, because nobody can give Full Disk Access to a program in a test. An update of macOS, a Mac with an Apple account, and an application on a second disk were not tried.
-
 ### In a terminal
 
 The application is its own command. This gives it a short name:
