@@ -235,11 +235,10 @@ struct RemoverTests {
     let seen = Mutex<[Bool]>([])
     let around = Around(
       stage,
+      whenEnding: { seen.withLock { $0 = [holder.remover?.removals().all.count == 1] } },
       beforeTrash: { _ in
         let all = holder.remover?.removals().all ?? []
-        seen.withLock {
-          $0 = [all.count == 1, all.first?.entries.contains { $0.job != nil } == true]
-        }
+        seen.withLock { $0 += [all.first?.entries.contains { $0.job != nil } == true] }
       })
     let remover = Remover(layout: stage.layout, surroundings: around)
     holder.remover = remover
