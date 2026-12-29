@@ -46,21 +46,35 @@ struct Remove: AsyncParsableCommand {
     let report = Report(
       finding, chosen: Set(items.map(\.path)), hasFullAccess: scene.facts.hasFullAccess())
     try Output.write(report.text(home: scene.layout.home))
-    if quit, !dryRun, !surroundings.programs(inside: finding.application.path).isEmpty {
-      guard await surroundings.quit(finding.application, within: Self.patience) else {
-        throw Failure(text: "\(Words.plain(finding.application.name)) did not quit")
-      }
-    }
-    try remover.check(finding, items)
+    try remover.check(finding, items, isQuitting: quit)
     if dryRun {
       Output.diagnose("goneclean: nothing was changed")
       return
     }
     if !yes { try Output.confirm("\nMove \(Words.count(items.count)) to the Trash? [y/N] ") }
+    // Only after the answer yes is anything asked or ended.
+    var ended: [Restart] = []
+    if quit, !surroundings.programs(inside: finding.application.path).isEmpty {
+      let result = await surroundings.quit(
+        finding.application, leaving: remover.jobProcesses(items), within: Self.patience)
+      ended = result.ended
+      guard result.isDone else {
+        remover.restart(ended)
+        throw Failure(text: "\(Words.plain(finding.application.name)) did not quit")
+      }
+    }
     // Somebody may have thought about it for an hour.
-    let now = try await Scene.read(isSilent: true)
-    let fresh = now.finder.find(try now.application(finding.application.path))
-    let removal = try remover.remove(fresh, confirmed: items)
+    let fresh: Finding
+    let removal: Removal
+    do {
+      let now = try await Scene.read(isSilent: true)
+      fresh = now.finder.find(try now.application(finding.application.path))
+      removal = try remover.remove(fresh, confirmed: items, ended: ended)
+    } catch {
+      // A refusal of the remover has started the jobs again by itself.
+      if !(error is Refusal) { remover.restart(ended) }
+      throw error
+    }
     try Output.write(
       "\nMoved \(Words.count(items.count)) to the Trash. To undo: goneclean put-back \(removal.shortName)"
     )

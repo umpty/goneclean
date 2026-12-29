@@ -12,15 +12,17 @@ package struct SystemFacts: Sendable {
 
   package init(layout: Layout) { self.layout = layout }
 
-  /// Applications that Spotlight knows, wherever they are. Empty when Spotlight is off.
-  package func applicationsElsewhere() -> [String] {
-    guard layout.isReal else { return [] }
+  /// Applications that Spotlight knows, wherever they are, and whether it could be asked. Spotlight that is off,
+  /// fails or takes too long knows nothing, and that is said and not taken for an answer.
+  package func applicationsElsewhere() -> (paths: [String], isComplete: Bool) {
+    guard layout.isReal else { return ([], true) }
     let answer = Tool.run(
       "/usr/bin/mdfind", ["-0", "kMDItemContentType == 'com.apple.application-bundle'"],
       patience: Self.patience)
-    guard let answer, answer.status == 0 else { return [] }
-    return answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
+    guard let answer, answer.status == 0 else { return ([], false) }
+    let paths = answer.output.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }
       .filter { path in !path.dropLast(4).contains(".app/") }
+    return (paths, !paths.isEmpty)
   }
 
   /// Whether there is a program or a plug-in with an identifier somewhere, also on another disk that is connected.

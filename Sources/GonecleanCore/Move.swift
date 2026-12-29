@@ -6,14 +6,23 @@ package struct Move: Codable, Equatable, Sendable {
   package let from: String
   package let to: String
   package let identity: FileIdentity
+  /// What the folders on the way to the old place were like, for the ones that have to be made again.
+  package let parents: [String: FolderFacts]?
 
-  package init(from: String, to: String, identity: FileIdentity) {
+  package init(
+    from: String, to: String, identity: FileIdentity, parents: [String: FolderFacts]? = nil
+  ) {
     self.from = from
     self.to = to
     self.identity = identity
+    self.parents = parents
   }
 
-  package var reversed: Move { Move(from: to, to: from, identity: identity) }
+  package var reversed: Move { Move(from: to, to: from, identity: identity, parents: parents) }
+
+  package func like(_ parents: [String: FolderFacts]?) -> Move {
+    Move(from: from, to: to, identity: identity, parents: parents)
+  }
 
   package static func split(_ path: String) -> (parent: String, name: String) {
     ((path as NSString).deletingLastPathComponent, (path as NSString).lastPathComponent)
@@ -26,15 +35,17 @@ package struct Move: Codable, Equatable, Sendable {
     let folder = try Folder(source)
     guard try folder.identity(of: name) == identity else { throw Refusal.changed(from) }
     let other: Folder
+    var made: [Folder] = []
     do throws(FileProblem) { other = try Folder(target) } catch {
       guard error.isMissing else { throw error }
-      other = try Folder("/").making(String(target.dropFirst()))
+      (other, made) = try Folder("/").make(String(target.dropFirst()))
     }
     try folder.move(name, to: other, as: new)
     guard try other.identity(of: new) == identity else {
       try other.move(new, to: folder, as: name)
       throw Refusal.changed(from)
     }
+    Folder.restore(made, like: parents ?? [:])
   }
 
   /// Whether the user has no right to do it himself.
@@ -59,10 +70,13 @@ package struct Move: Codable, Equatable, Sendable {
 package struct Errand: Codable, Sendable {
   package let home: String
   package let moves: [Move]
+  /// The services that go back to their place and ran before. Others stay as they were.
+  package let starting: [String]
 
-  package init(home: String, moves: [Move]) {
+  package init(home: String, moves: [Move], starting: [String] = []) {
     self.home = home
     self.moves = moves
+    self.starting = starting
   }
 
   package enum Problem: Error, Equatable { case notAllowed(String) }
@@ -99,9 +113,11 @@ package struct Errand: Codable, Sendable {
   /// All of it or nothing. `end` and `start` are for services of launchd.
   /// `forget` ends what macOS remembers of settings: before an application comes back that could read them, and at
   /// the end.
+  /// Says which services were ended, by the place that they were at.
+  @discardableResult
   package func carryOut(
     end: (String) -> Bool, start: (String) -> Void, forget: () -> Void = {}
-  ) throws {
+  ) throws -> [String] {
     var done: [Move] = []
     var isRemembered = false
     var ended: [String] = []
@@ -126,10 +142,11 @@ package struct Errand: Codable, Sendable {
     }
     for move in moves
     where Move.split(move.to).parent.hasSuffix("/LaunchDaemons")
-      && !move.to.contains("/goneclean/removing/")
+      && !move.to.contains("/goneclean/removing/") && starting.contains(move.to)
     {
       start(move.to)
     }
+    return ended
   }
 
   private static func label(at path: String) -> String? {

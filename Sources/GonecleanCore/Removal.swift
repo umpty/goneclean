@@ -2,6 +2,29 @@ package import Foundation
 package import GonecleanFiles
 
 /// One removal, as it is remembered on the disk. It is written before the first change and says enough to undo it.
+/// A job of launchd that was ended on the way and has to run again, by the file that starts it.
+package struct Restart: Codable, Equatable, Sendable {
+  package let label: String
+  package let path: String
+
+  package init(label: String, path: String) {
+    self.label = label
+    self.path = path
+  }
+}
+
+/// What came of asking an application to quit.
+package struct Quit: Sendable {
+  package let isDone: Bool
+  /// The jobs that ran and were ended first, so that they do not start it again.
+  package let ended: [Restart]
+
+  package init(isDone: Bool, ended: [Restart]) {
+    self.isDone = isDone
+    self.ended = ended
+  }
+}
+
 package struct Removal: Codable, Sendable, Identifiable {
   package enum State: String, Codable, Sendable {
     /// Begun and not finished. After a crash some of it is moved.
@@ -45,6 +68,12 @@ package struct Removal: Codable, Sendable, Identifiable {
   package var folderIdentity: FileIdentity
   /// What did not follow, although everything is where it belongs.
   package var warnings: [String]?
+  /// A second way to the folder, for when its name or its place in the Trash changed.
+  package var folderBookmark: Data?
+  /// What the folders on the way to each old place were like, for the ones that have to be made again.
+  package var parents: [String: FolderFacts]?
+  /// Jobs inside the application that were ended so that it could quit, and run again when it is back.
+  package var restarts: [Restart]?
 
   package init(
     format: Int, id: UUID, date: Date, name: String, identifier: String?, version: String?,
@@ -109,7 +138,8 @@ package protocol Surroundings: Sendable {
   func forgetSettings() -> Bool
   func register(_ application: String)
   /// Asks for the password of an administrator, for exactly these moves.
-  func moveAsAdministrator(_ errand: Errand) throws
+  /// Says which services of the errand were ended, by the place that they were at.
+  func moveAsAdministrator(_ errand: Errand) throws -> [String]
 }
 
 /// Why nothing was removed or put back.
@@ -146,7 +176,7 @@ package enum Refusal: Error, Equatable, Sendable, CustomStringConvertible {
     case .stuck(let text, let id):
       "\(Words.plain(text)), and not everything could be moved back. goneclean put-back \(id) tries again"
     case .occupied(let paths): "something else is there now: \(list(paths)). Nothing was changed"
-    case .gone(let path): "\(Words.plain(path)) is not in the Trash anymore. Nothing was changed"
+    case .gone(let path): "\(Words.plain(path)) is not found in the Trash. Nothing was changed"
     case .alreadyBack: "it was put back already"
     case .newer: "a newer goneclean removed it, use that one"
     }

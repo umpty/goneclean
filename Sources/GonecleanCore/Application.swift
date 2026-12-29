@@ -56,6 +56,10 @@ package struct Application: Sendable {
   /// Groups that it asks for without a signature that proves them.
   package let unprovenGroups: Set<Identifier>
   package let jobs: Set<String>
+  /// The file that starts each of the jobs inside the application.
+  package let jobFiles: [String: String]
+  /// Other names that it is known by: the name inside it, and what it shows.
+  package let alsoCalled: Set<String>
   package let cloudContainers: Set<String>
   package let syncs: Bool
   package let source: Source
@@ -68,8 +72,11 @@ package struct Application: Sendable {
     path: String, name: String, version: String?, identifier: Identifier?, doubt: String?,
     signature: Signature?, parts: Set<Part>, groups: Set<Identifier>,
     unprovenGroups: Set<Identifier>, jobs: Set<String>, cloudContainers: Set<String>, syncs: Bool,
-    source: Source, cask: String?, hasSystemExtension: Bool, isUnclear: Bool
+    source: Source, cask: String?, hasSystemExtension: Bool, isUnclear: Bool,
+    jobFiles: [String: String] = [:], alsoCalled: Set<String> = []
   ) {
+    self.jobFiles = jobFiles
+    self.alsoCalled = alsoCalled
     self.path = path
     self.name = name
     self.version = version
@@ -164,6 +171,7 @@ extension Application {
     var unproven: Set<Identifier> = []
     var cloud: Set<String> = []
     var jobs: Set<String> = []
+    var jobFiles: [String: String] = [:]
     var syncs = false
     var isUnclear = signature == nil && !isOfSystem
     func take(_ signature: Signature?) {
@@ -204,12 +212,12 @@ extension Application {
         }
       }
       for folder in ["Library/LaunchAgents", "Library/LaunchDaemons"] {
-        guard let folder = try? Folder("\(bundle.contents)/\(folder)"),
-          let names = try? folder.names()
-        else { continue }
+        let place = "\(bundle.contents)/\(folder)"
+        guard let folder = try? Folder(place), let names = try? folder.names() else { continue }
         for name in names where name.hasSuffix(".plist") {
           if let label = (try? folder.read(name, limit: longestList)).flatMap(Job.init)?.label {
             jobs.insert(label)
+            jobFiles[label] = "\(place)/\(name)"
           }
         }
       }
@@ -227,7 +235,11 @@ extension Application {
       identifier: identifier, doubt: doubt, signature: signature, parts: parts, groups: groups,
       unprovenGroups: unproven.subtracting(groups), jobs: jobs, cloudContainers: cloud,
       syncs: syncs, source: source, cask: casks[path], hasSystemExtension: hasSystemExtension,
-      isUnclear: isUnclear)
+      isUnclear: isUnclear, jobFiles: jobFiles,
+      alsoCalled: Set(
+        ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"].compactMap {
+          (information[$0] as? String)?.lowercased()
+        }.filter { !$0.isEmpty }))
   }
 
   private static func isWidget(_ information: [String: Any]?) -> Bool {

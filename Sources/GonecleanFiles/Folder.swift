@@ -23,11 +23,15 @@ package struct FileProblem: Error, Equatable, CustomStringConvertible {
   package var description: String { "\(path): \(reason)" }
 }
 
-/// What a file is, so that another one in its place is noticed.
+/// What a file is, so that another one in its place is noticed. The number of the disk is not a part of it: macOS
+/// gives that anew at every start. The disk is known by the identifier of its volume instead.
 package struct FileIdentity: Codable, Hashable, Sendable {
   package enum Kind: String, Codable, Sendable { case folder, file, link, other }
 
+  /// For comparing things that are on this disk now. It says nothing about a record from before a restart.
   package let device: Int32
+  /// The identifier of the volume, which lasts. Nothing in records from before it was added.
+  package let volume: String?
   package let number: UInt64
   package let born: Int64
   package let kind: Kind
@@ -37,18 +41,20 @@ package struct FileIdentity: Codable, Hashable, Sendable {
 
   package init(
     device: Int32, number: UInt64, born: Int64, kind: Kind, owner: UInt32,
-    isProtected: Bool = false
+    isProtected: Bool = false, volume: String? = nil
   ) {
     self.isProtected = isProtected
     self.device = device
+    self.volume = volume
     self.number = number
     self.born = born
     self.kind = kind
     self.owner = owner
   }
 
-  fileprivate init(_ status: stat) {
+  fileprivate init(_ status: stat, volume: String?) {
     device = status.st_dev
+    self.volume = volume
     number = status.st_ino
     born =
       Int64(status.st_birthtimespec.tv_sec) * 1_000_000_000
@@ -63,6 +69,39 @@ package struct FileIdentity: Codable, Hashable, Sendable {
       default: .other
       }
   }
+
+  package static func == (first: Self, second: Self) -> Bool {
+    first.number == second.number && first.born == second.born && first.kind == second.kind
+      && first.owner == second.owner && first.isProtected == second.isProtected
+      && (first.volume == nil || second.volume == nil || first.volume == second.volume)
+  }
+
+  package func hash(into hasher: inout Hasher) {
+    hasher.combine(number)
+    hasher.combine(born)
+    hasher.combine(kind)
+  }
+}
+
+/// The identifier of the volume that holds a file, or nothing when macOS does not say.
+private func volume(_ descriptor: Int32, _ name: String?) -> String? {
+  var list = attrlist()
+  list.bitmapcount = u_short(5)
+  // ATTR_VOL_INFO and ATTR_VOL_UUID, which Swift does not import.
+  list.volattr = attrgroup_t(0x8000_0000 | 0x0004_0000)
+  var buffer = [UInt8](repeating: 0, count: 64)
+  let result: Int32
+  if let name {
+    // SAFETY: the name ends with zero, and the buffer has the size that is given.
+    result = unsafe getattrlistat(
+      descriptor, name, &list, &buffer, buffer.count, UInt(FSOPT_NOFOLLOW))
+  } else {
+    // SAFETY: the buffer has the size that is given.
+    result = unsafe fgetattrlist(descriptor, &list, &buffer, buffer.count, 0)
+  }
+  guard result == 0 else { return nil }
+  let bytes = buffer[4..<20]
+  return bytes.map { String($0, radix: 16) }.joined(separator: ".")
 }
 
 extension String {
@@ -72,6 +111,29 @@ extension String {
     guard let path = unsafe realpath(self, nil) else { throw FileProblem(path: self, code: errno) }
     defer { unsafe free(path) }
     return unsafe String(cString: path)
+  }
+}
+
+/// What a folder was like, so that one that has to be made again is like it: rights, owner, flags, attributes and the
+/// list of who may do what.
+package struct FolderFacts: Codable, Equatable, Sendable {
+  package let mode: UInt16
+  package let owner: UInt32
+  package let group: UInt32
+  package let flags: UInt32
+  package let attributes: [String: Data]
+  package let access: String?
+
+  package init(
+    mode: UInt16, owner: UInt32, group: UInt32, flags: UInt32, attributes: [String: Data] = [:],
+    access: String? = nil
+  ) {
+    self.mode = mode
+    self.owner = owner
+    self.group = group
+    self.flags = flags
+    self.attributes = attributes
+    self.access = access
   }
 }
 
@@ -125,7 +187,7 @@ package final class Folder: Sendable {
     guard unsafe fstat(descriptor, &status) == 0 else {
       throw FileProblem(path: path, code: errno)
     }
-    return FileIdentity(status)
+    return FileIdentity(status, volume: volume(descriptor, nil))
   }
 
   /// What is there under a name, without following it when it is a link.
@@ -136,7 +198,7 @@ package final class Folder: Sendable {
     guard unsafe fstatat(descriptor, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
       throw FileProblem(path: place(name), code: errno)
     }
-    return FileIdentity(status)
+    return FileIdentity(status, volume: volume(descriptor, name))
   }
 
   /// All names in it, in a fixed order.
@@ -219,21 +281,86 @@ package final class Folder: Sendable {
     }
   }
 
+  /// What this folder is like now.
+  package func facts() throws(FileProblem) -> FolderFacts {
+    var status = stat()
+    // SAFETY: the status belongs to this call.
+    guard unsafe fstat(descriptor, &status) == 0 else { throw FileProblem(path: path, code: errno) }
+    var attributes: [String: Data] = [:]
+    // SAFETY: the sizes are asked for first and the buffers have them, here and below.
+    let size = flistxattr(descriptor, nil, 0, 0)
+    if size > 0 {
+      var names = [CChar](repeating: 0, count: size)
+      let count = unsafe flistxattr(descriptor, &names, size, 0)
+      if count > 0 {
+        let all = names.prefix(count).split(separator: 0).map {
+          String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self)
+        }
+        for name in all {
+          let length = unsafe fgetxattr(descriptor, name, nil, 0, 0, 0)
+          guard length >= 0 else { continue }
+          var value = [UInt8](repeating: 0, count: length)
+          if unsafe fgetxattr(descriptor, name, &value, length, 0, 0) >= 0 {
+            attributes[name] = Data(value)
+          }
+        }
+      }
+    }
+    var access: String?
+    if let list = unsafe acl_get_fd_np(descriptor, ACL_TYPE_EXTENDED) {
+      defer { unsafe acl_free(UnsafeMutableRawPointer(list)) }
+      if let text = unsafe acl_to_text(list, nil) {
+        defer { unsafe acl_free(text) }
+        access = unsafe String(cString: text)
+      }
+    }
+    return FolderFacts(
+      mode: status.st_mode & 0o7777, owner: status.st_uid, group: status.st_gid,
+      flags: status.st_flags, attributes: attributes, access: access)
+  }
+
+  /// Gives this folder what another one was like. What the user may not do is left out, and it is no reason to stop.
+  fileprivate func apply(_ facts: FolderFacts) {
+    _ = fchown(descriptor, facts.owner, facts.group)
+    _ = fchmod(descriptor, facts.mode)
+    for (name, value) in facts.attributes {
+      let bytes = [UInt8](value)
+      // SAFETY: the bytes live for the length of the call.
+      _ = unsafe fsetxattr(descriptor, name, bytes, bytes.count, 0, 0)
+    }
+    if let text = facts.access, let list = unsafe acl_from_text(text) {
+      defer { unsafe acl_free(UnsafeMutableRawPointer(list)) }
+      _ = unsafe acl_set_fd_np(descriptor, list, ACL_TYPE_EXTENDED)
+    }
+    _ = fchflags(descriptor, facts.flags)
+  }
+
   /// Opens a folder below this one, and makes what is missing of the way. What a user makes is for him only, and what
   /// root makes in the library of everybody is not.
   package func making(_ relative: String) throws(FileProblem) -> Folder {
+    try make(relative).folder
+  }
+
+  /// Opens a folder below this one, and says which ones were made on the way.
+  package func make(_ relative: String) throws(FileProblem) -> (folder: Folder, made: [Folder]) {
     var folder = self
+    var made: [Folder] = []
     for part in relative.split(separator: "/").map(String.init) {
       try folder.check(part)
       // SAFETY: the name ends with zero.
-      if unsafe mkdirat(folder.descriptor, part, getuid() == 0 ? 0o755 : 0o700) != 0,
-        errno != EEXIST
-      {
-        throw FileProblem(path: folder.place(part), code: errno)
-      }
+      let isMade = unsafe mkdirat(folder.descriptor, part, getuid() == 0 ? 0o755 : 0o700) == 0
+      if !isMade, errno != EEXIST { throw FileProblem(path: folder.place(part), code: errno) }
       folder = try folder.folder(part)
+      if isMade { made.append(folder) }
     }
-    return folder
+    return (folder, made)
+  }
+
+  /// Gives folders that were made what they were like. It comes last, because they may not allow to make more.
+  package static func restore(_ made: [Folder], like known: [String: FolderFacts]) {
+    for folder in made.reversed() {
+      if let facts = known[folder.path] { folder.apply(facts) }
+    }
   }
 
   /// Writes a file so that either the old or the new content is there, also when the power fails.

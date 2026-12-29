@@ -84,6 +84,7 @@ package enum Words {
     case .ofApple: "used by macOS"
     case .link: "is a link"
     case .access: "needs Full Disk Access"
+    case .unsure: "no other copy of the application could be looked for"
     }
   }
 

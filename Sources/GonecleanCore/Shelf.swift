@@ -50,6 +50,7 @@ package struct Shelf: Sendable {
   }
 
   private static let file = "hidden.json"
+  private static let orderFile = "dock-order.json"
   private static let longest = 4 << 20
 
   private let layout: Layout
@@ -87,6 +88,7 @@ package struct Shelf: Sendable {
     var mine = memory[identifier.text] ?? Memory(widgets: [])
     var tiles = tiles()
     let place = index(of: application, in: tiles)
+    try rememberOrder(joining: tiles)
     if let place {
       mine.tile = try? PropertyListSerialization.data(
         fromPropertyList: tiles[place], format: .binary, options: 0)
@@ -101,7 +103,7 @@ package struct Shelf: Sendable {
       try write(tiles)
     }
     for widget in on { _ = settings.set(widget: widget, isOn: false) }
-    let after = presence(of: application)
+    let after = settled(application) { !$0.isInDock && !$0.widgets.values.contains(true) }
     if after.isInDock { throw Problem.refused("the Dock") }
     if after.widgets.values.contains(true) { throw Problem.refused("the widget") }
     return after
@@ -119,22 +121,78 @@ package struct Shelf: Sendable {
       let tile = unsafe try? PropertyListSerialization.propertyList(from: data, format: nil)
         as? [String: Any]
     {
-      tiles.insert(tile, at: min(max(0, mine.index ?? tiles.count), tiles.count))
+      tiles.insert(tile, at: position(of: identifier.text, in: tiles, fallback: mine.index))
       try write(tiles)
     }
     let widgets = mine.widgets.compactMap(Identifier.init)
     for widget in widgets { _ = settings.set(widget: widget, isOn: true) }
-    let after = presence(of: application)
+    let after = settled(application) { now in
+      (mine.tile == nil || now.isInDock) && !widgets.contains { now.widgets[$0] == false }
+    }
     if mine.tile != nil, !after.isInDock { throw Problem.refused("the Dock") }
     if widgets.contains(where: { after.widgets[$0] == false }) {
       throw Problem.refused("the widget")
     }
     memory[identifier.text] = nil
     try remember(memory)
+    if memory.isEmpty { forgetOrder() }
     return Presence(isInDock: after.isInDock, widgets: after.widgets)
   }
 
+  /// macOS takes a moment to show what the Dock and the widgets were told.
+  private func settled(_ application: Application, until isDone: (Presence) -> Bool) -> Presence {
+    var now = presence(of: application)
+    for _ in 0..<30 where !isDone(now) {
+      usleep(100_000)
+      now = presence(of: application)
+    }
+    return now
+  }
+
   // MARK: The Dock
+
+  private func identifiers(_ tiles: [[String: Any]]) -> [String] {
+    tiles.compactMap { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String }
+  }
+
+  /// All that was ever in the Dock in this order, also what is hidden now, so that each one comes back to its place
+  /// whatever was hidden and shown in between.
+  private func rememberOrder(joining tiles: [[String: Any]]) throws {
+    let now = identifiers(tiles)
+    var merged = now
+    for hidden in order() where !now.contains(hidden) {
+      let before = order().prefix { $0 != hidden }.last { merged.contains($0) }
+      merged.insert(hidden, at: before.flatMap { merged.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+    }
+    try Folder(layout.home).making(folder).write(
+      try JSONEncoder().encode(merged), as: Self.orderFile)
+  }
+
+  private func order() -> [String] {
+    guard let folder = try? Folder("\(layout.home)/\(folder)"),
+      let data = try? folder.read(Self.orderFile, limit: Self.longest)
+    else { return [] }
+    return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+  }
+
+  private func forgetOrder() {
+    try? Folder("\(layout.home)/\(folder)").removeOwnFile(Self.orderFile)
+  }
+
+  /// After the nearest tile that came before it in the Dock and is there now.
+  private func position(of identifier: String, in tiles: [[String: Any]], fallback: Int?) -> Int {
+    let all = order()
+    guard let place = all.firstIndex(of: identifier) else {
+      return min(max(0, fallback ?? tiles.count), tiles.count)
+    }
+    let present = identifiers(tiles)
+    guard let before = all[..<place].last(where: { present.contains($0) }),
+      let index = tiles.firstIndex(where: {
+        ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String == before
+      })
+    else { return 0 }
+    return index + 1
+  }
 
   private func tiles() -> [[String: Any]] {
     guard let data = settings.dock() else { return [] }

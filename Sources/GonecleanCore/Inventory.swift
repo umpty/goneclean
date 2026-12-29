@@ -6,17 +6,28 @@ package struct Inventory: Sendable {
   package let applications: [Application]
   /// Folders with applications that could not be read.
   package let unseen: [FileProblem]
+  /// Applications inside others. They are not listed, but what they use is not free.
+  package let nested: [Application]
+  /// Whether it was possible to look for copies outside the folders for applications. When it was not, nothing that
+  /// a copy might use can be taken.
+  package let isComplete: Bool
 
-  package init(applications: [Application], unseen: [FileProblem] = []) {
+  package init(
+    applications: [Application], unseen: [FileProblem] = [], nested: [Application] = [],
+    isComplete: Bool = true
+  ) {
     self.applications = applications
     self.unseen = unseen
+    self.nested = nested
+    self.isComplete = isComplete
   }
 
   private static let deepest = 3
 
   /// Reads the folders for applications, and the places that something else knows of.
   package static func read(
-    _ layout: Layout, signatures: any SignatureReader, elsewhere: [String] = []
+    _ layout: Layout, signatures: any SignatureReader, elsewhere: [String] = [],
+    isSearchComplete: Bool = true
   ) async -> Inventory {
     var found: [String: Bool] = [:]
     var unseen: [FileProblem] = []
@@ -80,11 +91,59 @@ package struct Inventory: Sendable {
     }
     .sorted { $0.path < $1.path }
     let applications = results.compactMap(\.1)
+    var inside: [Application] = []
+    for application in applications {
+      let (paths, problems) = nestedApplications(in: application.path)
+      unseen += problems
+      for path in paths where found[path] == nil {
+        if let one = Application.read(at: path, signatures: signatures, casks: casks) {
+          inside.append(one)
+        } else if Application.isOne(at: path) {
+          unseen.append(FileProblem(path: path, code: EFTYPE))
+        }
+      }
+    }
     return Inventory(
       applications: applications.sorted {
         ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path)
       },
-      unseen: unseen)
+      unseen: unseen, nested: inside, isComplete: isSearchComplete)
+  }
+
+  private static let nestedPlaces = [
+    "Applications", "Resources", "SharedSupport", "Library", "Frameworks",
+  ]
+
+  /// Applications that lie inside an application, in the places where one is kept. The most that is looked at is
+  /// bounded, so that a very large application costs little.
+  private static func nestedApplications(in path: String) -> ([String], [FileProblem]) {
+    var found: [String] = []
+    var problems: [FileProblem] = []
+    var visited = 0
+    func look(in place: String, depth: Int) {
+      let folder: Folder
+      let names: [String]
+      do throws(FileProblem) {
+        folder = try Folder(place)
+        names = try folder.names()
+      } catch {
+        if !error.isMissing { problems.append(error) }
+        return
+      }
+      for name in names where visited < 4000 {
+        visited += 1
+        guard let identity = try? folder.identity(of: name), identity.kind == .folder else {
+          continue
+        }
+        if name.hasSuffix(".app") {
+          found.append("\(place)/\(name)")
+        } else if depth < 4 {
+          look(in: "\(place)/\(name)", depth: depth + 1)
+        }
+      }
+    }
+    for name in nestedPlaces { look(in: "\(path)/Contents/\(name)", depth: 0) }
+    return (found, problems)
   }
 
   /// Which application came from which cask: Homebrew keeps a link to each application that it installed.

@@ -16,19 +16,19 @@ The application is not signed with an Apple certificate. When the disk image was
 
 Choose an application on the left. On the right is everything that was found, in groups:
 
-- **Belongs to it**: it has the identifier of the application, and no other application uses it. This goes.
+- **Belongs to it**: it has the identifier of the application, and no other copy or application uses it. goneclean looks for copies in the folders for applications, inside other applications, and wherever Spotlight knows one. When Spotlight cannot be asked, nothing but the application itself goes, and the list says so. This goes.
 - **May belong to it**: its name only begins with the identifier, or it is a container with documents in it. This goes only when you check it.
-- **Stays**: another application or macOS uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it. It says which.
-- **Has only the same name**: a folder that is called like the application. A name proves nothing, so it stays.
+- **Stays**: another application or macOS uses it, it syncs with iCloud, it is a link, or only a program with Full Disk Access may move it, or no other copy could be looked for. It says which.
+- **Has only the same name**: a folder that is called like the application, or like the name inside it. A name proves nothing, so it stays.
 - **Not looked at**: what macOS did not allow to read.
 
-**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back. Settings come back before the application, and macOS is made to forget what it remembers of them first. When it cannot be sure of that, or an agent does not start again, it says so at the end.
+**Move to Trash** moves what is checked, and nothing is ever deleted. **Put Back** under Removed brings everything to its old place, as long as it is in the Trash. It finds the folder again after a restart, also when the Trash gave it another name, and says "not found" when it is not there. A folder that was removed in the meantime comes back with the rights, flags and attributes that it had, and its owner when an administrator makes it. It puts back all of it or nothing, and never replaces what is there now. When something fails halfway, everything moves back. Settings come back before the application, and macOS is made to forget what it remembers of them first. A service or an agent runs again only when it ran before, also one inside the application that was ended so that it could quit. When it cannot be sure of that, or an agent does not start again, it says so at the end.
 
 **Leftovers** lists what has the identifier of an application that is nowhere on this Mac. An application on a disk that is not connected looks as if it is gone, so look before you remove.
 
 It looks for settings, data, containers, caches, web data, logs, open windows, recent documents, scripts, background agents, and what Homebrew keeps about it. It never looks in Documents, the keychain and iCloud Drive.
 
-**macOS** lists the applications that are a part of macOS. macOS keeps them on a sealed disk, so they cannot be removed and take the same space for ever. **Hide** does what works and lasts after a restart: it takes one out of the Dock and switches its widgets off. It stays in Apps and in Spotlight. **Show Again** brings back what was hidden.
+**macOS** lists the applications that are a part of macOS. macOS keeps them on a sealed disk, so they cannot be removed and take the same space for ever. **Hide** does what works and lasts after a restart: it takes one out of the Dock and switches its widgets off. It stays in Apps and in Spotlight. **Show Again** brings back what was hidden, to the place in the Dock where it was, also when several were hidden.
 
 ### Permissions
 
@@ -38,6 +38,7 @@ It looks for settings, data, containers, caches, web data, logs, open windows, r
 ### What it cannot remove
 
 - Parts of macOS.
+- A login item that somebody added in System Settings: it stays there as an item without a path, and works again when the application is back.
 - An application with a system extension, such as some VPN programs. Use its own uninstaller, or move it to the Trash in the Finder.
 - An application that is not in `/Applications` or `~/Applications`, or on another disk.
 - What an application keeps in a folder with only its name, such as `~/Library/Application Support/TextTool`. It is listed, and you decide in the Finder.
@@ -68,7 +69,7 @@ goneclean hide Chess
 goneclean hide Chess --undo
 ```
 
-An application is given by its whole name, its identifier or its path. `remove` shows the list and asks first. `--keep` leaves a path of the list alone, `--with` takes one along that only may belong to it, `--quit` asks a running application to quit first, and `--yes` skips the question, which is needed without a terminal.
+An application is given by its whole name, its identifier or its path. `remove` shows the list and asks first. `--keep` leaves a path of the list alone, `--with` takes one along that only may belong to it, `--quit` asks a running application to quit, after you said yes, and `--yes` skips the question, which is needed without a terminal.
 
 `show`, `list`, `history` and `leftovers` have `--json`: one object for `show`, one on each line for the others. Each item of `show` has a `path`, a `kind`, its size in `bytes`, how many folders were `unread`, the `evidence` it was found by, whether it `hasDocuments` or `needsAdministrator`, and a `standing`: `chosen`, `offered` or `kept`, with a `reason`.
 
