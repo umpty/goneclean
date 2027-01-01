@@ -84,8 +84,13 @@ places=("/Applications/Draft Board.app" "/Applications/Draft.app" "$HOME/Letters
   "$library/Preferences/org.example.draftsman.plist" "$library/Preferences/org.example.draft.old.plist")
 snapshot() { python3 "$here/snapshot.py" "${places[@]}" > "$1"; }
 
-sleep 3
-snapshot "$work/before"
+# macOS writes its own file in a new container once more a while after it made it, also when nothing else happens.
+for _ in $(seq 30); do
+  snapshot "$work/settling"
+  sleep 20
+  snapshot "$work/before"
+  if cmp -s "$work/settling" "$work/before"; then break; fi
+done
 goneclean show "Draft Board" | tee "$out/show.txt"
 goneclean remove "Draft Board" --dry-run > "$out/dry.txt" || fail "the dry run"
 snapshot "$work/dry"
