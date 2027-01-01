@@ -16,6 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 case $step in
   before)
     mkdir -p "$state"
+    "$here/spotlight.sh" || no "Spotlight does not answer"
     mount=$(mktemp -d)
     hdiutil attach -quiet -nobrowse -mountpoint "$mount" "$image"
     cp -R "$mount/goneclean.app" /Applications/

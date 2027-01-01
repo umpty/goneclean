@@ -15,7 +15,8 @@ package enum Copies {
   ) -> (paths: [String], isComplete: Bool) {
     let paths = Found()
     let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
+    // A thread of its own: a shared queue that is full would let the time pass before the search began.
+    Thread.detachNewThread {
       let isComplete = search { paths.add($0) }
       paths.finish(isComplete)
       done.signal()

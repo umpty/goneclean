@@ -8,6 +8,9 @@ private final class Settings: ShelfSettings {
     var names: [String]
     var widgets: [String: Bool]
     var isStuck = false
+    /// How long the Dock takes to show what it was told.
+    var delay = 0.0
+    var coming: (names: [String], at: Date)?
   }
   let state: Mutex<State>
 
@@ -15,7 +18,12 @@ private final class Settings: ShelfSettings {
     state = Mutex(State(names: names, widgets: widgets))
   }
 
-  var names: [String] { state.withLock { $0.names } }
+  var names: [String] {
+    state.withLock {
+      if let coming = $0.coming, coming.at <= Date() { ($0.names, $0.coming) = (coming.names, nil) }
+      return $0.names
+    }
+  }
 
   func dock() -> Data? {
     let tiles = names.map { ["tile-data": ["bundle-identifier": $0], "GUID": 7] as [String: Any] }
@@ -28,7 +36,10 @@ private final class Settings: ShelfSettings {
     let names = list.compactMap {
       ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String
     }
-    state.withLock { if !$0.isStuck { $0.names = names } }
+    state.withLock {
+      if $0.isStuck { return }
+      if $0.delay > 0 { $0.coming = (names, Date() + $0.delay) } else { $0.names = names }
+    }
     return true
   }
   func isOn(widget: Identifier) -> Bool? { state.withLock { $0.widgets[widget.text] } }
@@ -84,6 +95,16 @@ struct ShelfTests {
     #expect(throws: Shelf.Problem.refused("the Dock")) {
       try Shelf(layout: stage.layout, settings: settings).hide(chess)
     }
+  }
+
+  @Test func waitsForADockThatTakesSecondsToShowTheChange() async throws {
+    let (stage, chess) = try await chess()
+    let settings = Settings(["a.b", "com.apple.Chess"])
+    settings.state.withLock { $0.delay = 4.5 }
+    let shelf = Shelf(layout: stage.layout, settings: settings)
+    #expect(try !shelf.hide(chess).isInDock)
+    #expect(try shelf.show(chess).isInDock)
+    #expect(settings.names == ["a.b", "com.apple.Chess"])
   }
 
   @Test func hidesNothingThatCanBeRemoved() async throws {

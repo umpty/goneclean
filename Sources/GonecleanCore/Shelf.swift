@@ -142,7 +142,7 @@ package struct Shelf: Sendable {
   /// macOS takes a moment to show what the Dock and the widgets were told.
   private func settled(_ application: Application, until isDone: (Presence) -> Bool) -> Presence {
     var now = presence(of: application)
-    for _ in 0..<30 where !isDone(now) {
+    for _ in 0..<100 where !isDone(now) {
       usleep(100_000)
       now = presence(of: application)
     }

@@ -26,6 +26,7 @@ hdiutil detach -quiet "$mount"
 codesign --verify --strict /Applications/goneclean.app
 program=/Applications/goneclean.app/Contents/MacOS/goneclean
 goneclean() { "$program" "$@"; }
+"$here/spotlight.sh" || fail "Spotlight does not answer"
 
 # FULL=1 says that nothing is closed, as on a Mac with System Integrity Protection off. Containers have to go along then.
 

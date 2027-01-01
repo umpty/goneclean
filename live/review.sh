@@ -51,6 +51,12 @@ GONECLEAN_ROOT=$R "$G" put-back > "$work/pb.txt" 2>&1; echo "put-back said: $(ta
 check "1 it comes back after the disk got another number" '[ -e "$R/Applications/Disk.app" ] && [ -e "$R/home/Library/Preferences/org.tf.disk.plist" ]'
 hdiutil detach -quiet "$work/mA"; hdiutil detach -quiet "$work/mB"
 
+"$here/spotlight.sh" || no "0 Spotlight does not answer"
+echo "== 0 the control: what only one application uses goes"
+app /Applications/Lone.app org.ty.lone
+data org.ty.lone
+check "0 the settings of a lone application go" '[ "$(standing Lone Preferences/org.ty.lone.plist)" = chosen ]'
+
 echo "== 2 a copy of the application that something else holds"
 app /Applications/Inner.app org.tb.inner
 app /Applications/Suite.app/Contents/Applications/Inner.app org.tb.inner
@@ -80,7 +86,8 @@ open -W ~/Downloads/Twice.app
 check "2d settings with a second copy that was opened stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
 sudo mdutil -i off / > /dev/null 2>&1; sleep 3
 check "2c settings stay when Spotlight cannot be asked" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
-sudo mdutil -i on / > /dev/null 2>&1
+"$here/spotlight.sh" || no "2c Spotlight does not answer again"
+check "2c afterwards the control goes again" '[ "$(standing Lone Preferences/org.ty.lone.plist)" = chosen ]'
 
 echo "== 2e a copy inside a very large application"
 app /Applications/Deep.app org.tw.deep
@@ -190,9 +197,9 @@ cleanup() {
   sudo launchctl bootout system/org.tq.svc.in 2> /dev/null
   launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
   sudo rm -rf /Applications/Srv.app /Applications/Svc.app /Library/LaunchDaemons/org.td.srv.off.plist /Library/LaunchDaemons/org.tq.svc.in.plist
-  rm -rf /Applications/Deep.app /Applications/Large.app /Applications/Inner.app /Applications/Suite.app /Applications/Twice.app ~/Downloads/Twice.app /Applications/Agt.app /Applications/Maker /Applications/iTerm.app
+  rm -rf /Applications/Lone.app /Applications/Deep.app /Applications/Large.app /Applications/Inner.app /Applications/Suite.app /Applications/Twice.app ~/Downloads/Twice.app /Applications/Agt.app /Applications/Maker /Applications/iTerm.app
   rm -rf "$L/Application Support/iTerm2" "$L/Application Support/goneclean" ~/.Trash/*
-  for id in org.tw.deep org.tb.inner org.ta.twice org.td.srv org.tn.iterm; do
+  for id in org.ty.lone org.tw.deep org.tb.inner org.ta.twice org.td.srv org.tn.iterm; do
     rm -rf "$L/Application Support/$id" "$L/Caches/$id"; defaults delete "$id" 2> /dev/null
   done
   sudo rm -rf /Applications/goneclean.app
