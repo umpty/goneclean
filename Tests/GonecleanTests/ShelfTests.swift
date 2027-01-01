@@ -100,7 +100,7 @@ struct ShelfTests {
   @Test func waitsForADockThatTakesSecondsToShowTheChange() async throws {
     let (stage, chess) = try await chess()
     let settings = Settings(["a.b", "com.apple.Chess"])
-    settings.state.withLock { $0.delay = 4.5 }
+    settings.state.withLock { $0.delay = 8 }
     let shelf = Shelf(layout: stage.layout, settings: settings)
     #expect(try !shelf.hide(chess).isInDock)
     #expect(try shelf.show(chess).isInDock)
