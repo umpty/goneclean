@@ -52,33 +52,34 @@ struct Remove: AsyncParsableCommand {
       return
     }
     if !yes { try Output.confirm("\nMove \(Words.count(items.count)) to the Trash? [y/N] ") }
-    // Only after the answer yes is anything asked or ended.
-    var ended: [Restart] = []
-    if quit, !surroundings.programs(inside: finding.application.path).isEmpty {
+    // Somebody may have thought about it for an hour.
+    let now = try await Scene.read(isSilent: true)
+    let fresh = now.finder.find(try now.application(finding.application.path))
+    let removal: Removal
+    if quit {
+      // The record says which jobs will be ended before any of them is, and everything is taken back when it fails.
+      let jobs = surroundings.runningJobs(of: fresh.application)
+      let pending = try remover.begin(fresh, confirmed: items, jobs: jobs)
       let result = await surroundings.quit(
-        finding.application, leaving: remover.jobProcesses(items), within: Self.patience)
-      ended = result.ended
+        fresh.application, leaving: remover.jobProcesses(items), within: Self.patience)
       guard result.isDone else {
-        remover.restart(ended)
+        remover.abandon(pending)
         throw Failure(text: "\(Words.plain(finding.application.name)) did not quit")
       }
-    }
-    // Somebody may have thought about it for an hour.
-    let fresh: Finding
-    let removal: Removal
-    do {
-      let now = try await Scene.read(isSilent: true)
-      fresh = now.finder.find(try now.application(finding.application.path))
-      removal = try remover.remove(fresh, confirmed: items, ended: ended)
-    } catch {
-      // A refusal of the remover has started the jobs again by itself.
-      if !(error is Refusal) { remover.restart(ended) }
-      throw error
+      removal = try remover.perform(pending, of: fresh)
+    } else {
+      removal = try remover.remove(fresh, confirmed: items)
     }
     try Output.write(
       "\nMoved \(Words.count(items.count)) to the Trash. To undo: goneclean put-back \(removal.shortName)"
     )
     Output.warn(removal)
+    if !scene.facts.hasFullAccess() {
+      Output.diagnose(
+        "goneclean: after a restart put-back needs Full Disk Access for the terminal, or the Trash cannot be read"
+      )
+    }
+    Output.diagnose("goneclean: login items stay: System Settings, General, Login Items")
     for item in fresh.items where item.standing == .kept(.access) {
       let place = Words.place(item.path, home: scene.layout.home)
       Output.diagnose("goneclean: stays: \(place), \(Words.reason(.access))")

@@ -10,6 +10,9 @@ package struct SystemDesk: Desk {
   private static let accessSettings =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
+  private static let loginItemsSettings =
+    "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+
   private let layout: Layout
   private let itself: String
   private let facts: SystemFacts
@@ -40,7 +43,8 @@ package struct SystemDesk: Desk {
     let elsewhere = facts.applicationsElsewhere()
     return await Inventory.read(
       layout, signatures: CodeSignatures(), elsewhere: elsewhere.paths,
-      isSearchComplete: elsewhere.isComplete)
+      isSearchComplete: elsewhere.isComplete,
+      registered: { [facts] in facts.copies(of: $0) })
   }
 
   @concurrent package func find(_ application: Application, in inventory: Inventory) async
@@ -110,10 +114,12 @@ package struct SystemDesk: Desk {
     try shelf.show(application)
   }
 
-  @concurrent package func removals() async -> [(removal: Removal, isThere: Bool)] {
+  @concurrent package func removals() async -> [(
+    removal: Removal, availability: Remover.Availability
+  )] {
     let remover = remover
     return remover.removals().all.map {
-      ($0, $0.state == .moving || remover.isThere($0))
+      ($0, $0.state == .moving ? .there : remover.availability(of: $0))
     }
   }
 
@@ -125,6 +131,10 @@ package struct SystemDesk: Desk {
 
   package func reveal(_ path: String) {
     NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+  }
+
+  package func openLoginItemsSettings() {
+    if let url = URL(string: Self.loginItemsSettings) { NSWorkspace.shared.open(url) }
   }
 
   package func openAccessSettings() {

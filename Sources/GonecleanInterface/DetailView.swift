@@ -219,10 +219,12 @@ private struct Places: View {
           HStack(spacing: Theme.Space.small) {
             Place(
               path: place.0, title: Words.plain((place.0 as NSString).lastPathComponent),
-              model: model)
+              model: model
+            )
+            .layoutPriority(2)
             if let reason = place.1 {
               Text(Words.plain(reason)).foregroundStyle(Color.quiet).lineLimit(1)
-                .layoutPriority(1)
+                .truncationMode(.tail)
             }
             Button {
               model.reveal(place.0)
@@ -295,7 +297,7 @@ struct RemovalView: View {
         facts: [gone.removal.version, gone.removal.identifier].compactMap(\.self))
       Divider()
       ScrollView {
-        Plate(title: gone.isThere ? "In the Trash" : "Not found in the Trash") {
+        Plate(title: title) {
           ForEach(Array(gone.removal.entries.enumerated()), id: \.offset) { index, entry in
             if index > 0 { Divider() }
             Place(path: entry.path, title: Words.kind(entry.kind), model: model)
@@ -304,6 +306,7 @@ struct RemovalView: View {
           }
         }
         .padding(Theme.Space.large)
+        notes
       }
       Divider()
       Bar(model: model, problem: model.problem) {
@@ -313,6 +316,33 @@ struct RemovalView: View {
           .disabled(!model.canPutBack)
       }
     }
+  }
+
+  private var title: String {
+    switch gone.availability {
+    case .there: "In the Trash"
+    case .notFound: "Not found in the Trash"
+    case .unreadable: "The Trash cannot be read"
+    }
+  }
+
+  /// What a person cannot know: bringing back after a restart needs access, and login items stay.
+  private var notes: some View {
+    VStack(alignment: .leading, spacing: Theme.Space.small) {
+      if !model.hasFullAccess || gone.availability == .unreadable {
+        HStack {
+          Text("Put Back after a restart needs Full Disk Access").foregroundStyle(Color.quiet)
+          Button("Open Settings") { model.openAccessSettings() }.buttonStyle(.link)
+        }
+      }
+      HStack {
+        Text("Login items stay").foregroundStyle(Color.quiet)
+        Button("Open Login Items") { model.openLoginItemsSettings() }.buttonStyle(.link)
+      }
+    }
+    .padding(.horizontal, Theme.Space.large)
+    .padding(.bottom, Theme.Space.large)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var applicationInTrash: String {

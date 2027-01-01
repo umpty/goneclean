@@ -13,7 +13,7 @@ final class FakeDesk: Desk {
   var access = true
   var refusal: Refusal?
   var quits = true
-  var gone: [(removal: Removal, isThere: Bool)] = []
+  var gone: [(removal: Removal, availability: Remover.Availability)] = []
   var asked: [[String]] = []
   var measured: Set<String> = []
   var left: [Leftover] = []
@@ -49,7 +49,7 @@ final class FakeDesk: Desk {
     asked.append(confirmed.map(\.path))
     applications.removeAll { $0.path == application.path }
     let removal = made(application, confirmed)
-    gone.insert((removal, true), at: 0)
+    gone.insert((removal, .there), at: 0)
     return removal
   }
 
@@ -80,11 +80,13 @@ final class FakeDesk: Desk {
     asked.append(confirmed.map(\.path))
     left.removeAll { $0.id == leftover.id }
     let removal = made(application(leftover.name, leftover.name), confirmed)
-    gone.insert((removal, true), at: 0)
+    gone.insert((removal, .there), at: 0)
     return removal
   }
 
-  @MainActor func removals() async -> [(removal: Removal, isThere: Bool)] { gone }
+  @MainActor func removals() async -> [(removal: Removal, availability: Remover.Availability)] {
+    gone
+  }
 
   @MainActor func putBack(_ removal: Removal) async throws -> Removal {
     if let refusal { throw refusal }
@@ -98,6 +100,7 @@ final class FakeDesk: Desk {
   }
   @MainActor func reveal(_ path: String) {}
   @MainActor func openAccessSettings() {}
+  @MainActor func openLoginItemsSettings() {}
 }
 
 nonisolated let identity = FileIdentity(device: 1, number: 2, born: 3, kind: .folder, owner: 501)

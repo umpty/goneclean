@@ -51,6 +51,12 @@ GONECLEAN_ROOT=$R "$G" put-back > "$work/pb.txt" 2>&1; echo "put-back said: $(ta
 check "1 it comes back after the disk got another number" '[ -e "$R/Applications/Disk.app" ] && [ -e "$R/home/Library/Preferences/org.tf.disk.plist" ]'
 hdiutil detach -quiet "$work/mA"; hdiutil detach -quiet "$work/mB"
 
+"$here/spotlight.sh" || no "0 Spotlight does not answer"
+echo "== 0 the control: what only one application uses goes"
+app /Applications/Lone.app org.ty.lone
+data org.ty.lone
+check "0 the settings of a lone application go" '[ "$(standing Lone Preferences/org.ty.lone.plist)" = chosen ]'
+
 echo "== 2 a copy of the application that something else holds"
 app /Applications/Inner.app org.tb.inner
 app /Applications/Suite.app/Contents/Applications/Inner.app org.tb.inner
@@ -74,14 +80,23 @@ for _ in $(seq 60); do
 done
 echo "spotlight: $(mdutil -s / 2>&1 | tail -1), applications known: $(mdfind -count 'kMDItemContentType == "com.apple.application-bundle"')"
 echo "twice known: $(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)"
-if [ "$(mdfind 'kMDItemFSName == "Twice.app"' | wc -l)" -ge 2 ]; then
-  check "2b settings with a second copy outside the folders of applications stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
-else
-  echo "SKIP 2b Spotlight of the virtual Mac did not index the second copy in five minutes"
-fi
+echo "Spotlight knows $(mdfind 'kMDItemFSName == "Twice.app"' | wc -l) copies of Twice, and a copy was never opened"
+check "2b settings with a second copy that was never opened stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
+open -W ~/Downloads/Twice.app
+check "2d settings with a second copy that was opened stay" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
 sudo mdutil -i off / > /dev/null 2>&1; sleep 3
 check "2c settings stay when Spotlight cannot be asked" '[ "$(standing /Applications/Twice.app Preferences/org.ta.twice.plist)" != chosen ]'
-sudo mdutil -i on / > /dev/null 2>&1
+"$here/spotlight.sh" || no "2c Spotlight does not answer again"
+check "2c afterwards the control goes again" '[ "$(standing Lone Preferences/org.ty.lone.plist)" = chosen ]'
+
+echo "== 2e a copy inside a very large application"
+app /Applications/Deep.app org.tw.deep
+app /Applications/Large.app org.tw.large
+app /Applications/Large.app/Contents/SharedSupport/Deep.app org.tw.deep
+mkdir -p /Applications/Large.app/Contents/Resources
+for n in $(seq 4100); do : > "/Applications/Large.app/Contents/Resources/f$n"; done
+data org.tw.deep
+check "2e settings with a copy inside a very large application stay" '[ "$(standing /Applications/Deep.app Preferences/org.tw.deep.plist)" != chosen ]'
 
 echo "== 3 services as they were"
 app "$work/Srv.app" org.td.srv
@@ -126,6 +141,17 @@ check "3c an agent still runs after the answer no" '[ "$(loaded org.te.agt.bg)" 
 check "3b an agent inside the application runs again after it was ended to quit" '[ "$(loaded org.te.agt.bg)" = yes ]'
 launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
 
+echo "== 3d the own folder cannot be written"
+start
+own="$L/Application Support/goneclean"
+mkdir -p "$own/removals" "$own/removing"
+chmod 500 "$own" "$own/removals" "$own/removing"
+if "$G" remove Agt --yes --quit > "$work/3d.txt" 2>&1; then no "3d it removed without a record"; fi
+chmod 700 "$own" "$own/removals" "$own/removing"
+tail -1 "$work/3d.txt"
+check "3d the agent runs and the application is there after a refusal" '[ "$(loaded org.te.agt.bg)" = yes ] && [ -e /Applications/Agt.app ]'
+launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
+
 echo "== 4 a folder that is made again"
 mkdir -p /Applications/Maker
 chmod 755 /Applications/Maker
@@ -160,8 +186,8 @@ sudo launchctl bootout system/org.tq.svc.in 2> /dev/null
 echo "== 7 several applications taken out of the Dock and back"
 dock() { defaults read com.apple.dock persistent-apps | grep bundle-identifier; }
 dock > "$work/dock1"
-for name in Notes Calendar Maps; do "$G" hide "$name" > /dev/null 2>&1 || no "7 hiding $name"; done
-for name in Notes Calendar Maps; do "$G" hide "$name" --undo > /dev/null 2>&1 || no "7 bringing back $name"; done
+for name in Notes Calendar Maps; do "$G" hide "$name" > "$work/7.txt" 2>&1 || { no "7 hiding $name"; tail -2 "$work/7.txt"; }; done
+for name in Notes Calendar Maps; do "$G" hide "$name" --undo > "$work/7.txt" 2>&1 || { no "7 bringing back $name"; tail -2 "$work/7.txt"; }; done
 sleep 3
 dock > "$work/dock2"
 check "7 the Dock is in the same order" 'diff "$work/dock1" "$work/dock2" > /dev/null'
@@ -171,9 +197,9 @@ cleanup() {
   sudo launchctl bootout system/org.tq.svc.in 2> /dev/null
   launchctl bootout "gui/$(id -u)/org.te.agt.bg" 2> /dev/null
   sudo rm -rf /Applications/Srv.app /Applications/Svc.app /Library/LaunchDaemons/org.td.srv.off.plist /Library/LaunchDaemons/org.tq.svc.in.plist
-  rm -rf /Applications/Inner.app /Applications/Suite.app /Applications/Twice.app ~/Downloads/Twice.app /Applications/Agt.app /Applications/Maker /Applications/iTerm.app
+  rm -rf /Applications/Lone.app /Applications/Deep.app /Applications/Large.app /Applications/Inner.app /Applications/Suite.app /Applications/Twice.app ~/Downloads/Twice.app /Applications/Agt.app /Applications/Maker /Applications/iTerm.app
   rm -rf "$L/Application Support/iTerm2" "$L/Application Support/goneclean" ~/.Trash/*
-  for id in org.tb.inner org.ta.twice org.td.srv org.tn.iterm; do
+  for id in org.ty.lone org.tw.deep org.tb.inner org.ta.twice org.td.srv org.tn.iterm; do
     rm -rf "$L/Application Support/$id" "$L/Caches/$id"; defaults delete "$id" 2> /dev/null
   done
   sudo rm -rf /Applications/goneclean.app

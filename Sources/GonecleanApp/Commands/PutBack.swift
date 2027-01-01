@@ -55,7 +55,12 @@ struct History: AsyncParsableCommand {
         switch removal.state {
         case .putBack: "put back"
         case .moving: "not finished"
-        case .removed: remover.isThere(removal) ? "in the Trash" : "not found in the Trash"
+        case .removed:
+          switch remover.availability(of: removal) {
+          case .there: "in the Trash"
+          case .notFound: "not found in the Trash"
+          case .unreadable: "the Trash cannot be read without Full Disk Access"
+          }
         }
       if json {
         try Output.write(

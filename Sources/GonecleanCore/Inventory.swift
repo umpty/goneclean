@@ -27,7 +27,8 @@ package struct Inventory: Sendable {
   /// Reads the folders for applications, and the places that something else knows of.
   package static func read(
     _ layout: Layout, signatures: any SignatureReader, elsewhere: [String] = [],
-    isSearchComplete: Bool = true
+    isSearchComplete: Bool = true, registered: @Sendable (String) -> [String] = { _ in [] },
+    nestedLimit: Int = 3000
   ) async -> Inventory {
     var found: [String: Bool] = [:]
     var unseen: [FileProblem] = []
@@ -90,10 +91,23 @@ package struct Inventory: Sendable {
       FileProblem(path: $0.0, code: EFTYPE)
     }
     .sorted { $0.path < $1.path }
-    let applications = results.compactMap(\.1)
+    var applications = results.compactMap(\.1)
+    // Copies that LaunchServices knows, wherever they lie. Spotlight may not know them, or be off.
+    var known = Set(applications.map(\.path))
+    for application in applications {
+      guard let identifier = application.identifier else { continue }
+      for place in registered(identifier.text) where !place.hasPrefix(trash) {
+        guard let path = try? place.withoutLinks(), !path.dropLast(4).contains(".app/"),
+          known.insert(path).inserted
+        else { continue }
+        if let copy = Application.read(at: path, signatures: signatures, casks: casks) {
+          applications.append(copy)
+        }
+      }
+    }
     var inside: [Application] = []
     for application in applications {
-      let (paths, problems) = nestedApplications(in: application.path)
+      let (paths, problems) = nestedApplications(in: application.path, limit: nestedLimit)
       unseen += problems
       for path in paths where found[path] == nil {
         if let one = Application.read(at: path, signatures: signatures, casks: casks) {
@@ -116,10 +130,11 @@ package struct Inventory: Sendable {
 
   /// Applications that lie inside an application, in the places where one is kept. The most that is looked at is
   /// bounded, so that a very large application costs little.
-  private static func nestedApplications(in path: String) -> ([String], [FileProblem]) {
+  private static func nestedApplications(in path: String, limit: Int) -> ([String], [FileProblem]) {
     var found: [String] = []
     var problems: [FileProblem] = []
     var visited = 0
+    var isCut = false
     func look(in place: String, depth: Int) {
       let folder: Folder
       let names: [String]
@@ -130,10 +145,15 @@ package struct Inventory: Sendable {
         if !error.isMissing { problems.append(error) }
         return
       }
-      for name in names where visited < 4000 {
-        visited += 1
+      for name in names {
         guard let identity = try? folder.identity(of: name), identity.kind == .folder else {
           continue
+        }
+        // Only folders count: an application with thousands of files is not a reason to stop.
+        visited += 1
+        if visited > limit {
+          isCut = true
+          return
         }
         if name.hasSuffix(".app") {
           found.append("\(place)/\(name)")
@@ -143,6 +163,7 @@ package struct Inventory: Sendable {
       }
     }
     for name in nestedPlaces { look(in: "\(path)/Contents/\(name)", depth: 0) }
+    if isCut { problems.append(FileProblem(path: path, code: FileProblem.tooMuch)) }
     return (found, problems)
   }
 

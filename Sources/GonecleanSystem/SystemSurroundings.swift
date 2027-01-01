@@ -178,6 +178,14 @@ package struct SystemSurroundings: Surroundings {
     }
   }
 
+  /// The jobs of an application that run now, so that they can be written down before they are ended.
+  package func runningJobs(of application: Application) -> [Restart] {
+    application.jobs.sorted().compactMap { label in
+      guard isLoaded(label), let path = application.jobFiles[label] else { return nil }
+      return Restart(label: label, path: path)
+    }
+  }
+
   /// Asks everything in an application to quit, and says whether all of it did. Nothing is forced.
   package func quit(
     _ application: Application, leaving others: [Int32] = [], within limit: Duration

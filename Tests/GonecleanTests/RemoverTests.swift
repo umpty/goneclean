@@ -73,6 +73,7 @@ private final class Around: Surroundings {
 
   func moveAsAdministrator(_ errand: Errand) throws -> [String] {
     note("administrator \(errand.moves.count)")
+    for path in errand.starting { note("starting \((path as NSString).lastPathComponent)") }
     guard let closed else { throw Refusal.noAdministrator }
     try errand.check(layout)
     for path in closed { _ = unsafe chmod(path, 0o700) }
@@ -289,6 +290,28 @@ struct RemoverTests {
     _ = try Remover(layout: stage.layout, surroundings: around).putBack(removal)
     #expect(seen.withLock { $0 } == [true, false])
     #expect(FileManager.default.fileExists(atPath: "\(place)/Writer.app"))
+  }
+
+  @Test(arguments: [true, false]) func startsAServiceOfRootOnlyWhenItRanBefore(_ ran: Bool)
+    async throws
+  {
+    let stage = try writer()
+    let programs = "\(stage.root)/Applications/Writer.app/Contents/MacOS/program"
+    try stage.list(
+      "Library/LaunchDaemons/org.example.daemon.plist",
+      ["Label": "org.example.daemon", "Program": programs])
+    let folder = "\(stage.root)/Library/LaunchDaemons"
+    #expect(unsafe chmod(folder, 0o500) == 0)
+    defer { unsafe chmod(folder, 0o700) }
+    let found = try await stage.find("Writer")
+    let around = Around(stage, closed: [folder], daemons: ran ? ["org.example.daemon"] : [])
+    let remover = Remover(layout: stage.layout, surroundings: around)
+    let removal = try remover.remove(found, confirmed: chosen(found))
+    #expect(removal.entries.contains { $0.job == "org.example.daemon" } == ran)
+    // Bringing it back is refused here, because the file is of the user and not of root. What he was asked to start
+    // is what counts.
+    _ = try? remover.putBack(removal)
+    #expect(around.calls.withLock { $0 }.contains("starting org.example.daemon.plist") == ran)
   }
 
   @Test func theAdministratorEndsTheMemoryBeforeTheApplicationComes() throws {

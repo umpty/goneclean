@@ -29,7 +29,8 @@ struct Scene {
     let elsewhere = facts.applicationsElsewhere()
     let inventory = await Inventory.read(
       layout, signatures: CodeSignatures(), elsewhere: elsewhere.paths,
-      isSearchComplete: elsewhere.isComplete)
+      isSearchComplete: elsewhere.isComplete,
+      registered: { [facts] in facts.copies(of: $0) })
     return Scene(
       layout: layout, facts: facts, inventory: inventory,
       finder: Finder(

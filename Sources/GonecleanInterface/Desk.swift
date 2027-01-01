@@ -21,9 +21,10 @@ nonisolated package protocol Desk: Sendable {
   func presence(of application: Application) async -> Presence
   func hide(_ application: Application) async throws -> Presence
   func show(_ application: Application) async throws -> Presence
-  func removals() async -> [(removal: Removal, isThere: Bool)]
+  func removals() async -> [(removal: Removal, availability: Remover.Availability)]
   func putBack(_ removal: Removal) async throws -> Removal
   @MainActor func icon(of path: String) -> NSImage
   @MainActor func reveal(_ path: String)
   @MainActor func openAccessSettings()
+  @MainActor func openLoginItemsSettings()
 }
