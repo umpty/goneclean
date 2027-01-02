@@ -101,6 +101,25 @@ package struct Errand: Codable, Sendable {
       if !isLeaving, place.hasPrefix(layout.library + "/"), move.identity.owner != 0 {
         throw Problem.notAllowed(place)
       }
+      try Self.checkMade(move.parents ?? [:], below: layout.library)
+    }
+  }
+
+  /// A folder of the library that has to be made belongs to root, and nobody else may write in it, whatever the
+  /// record says. One that is there is not touched.
+  private static func checkMade(_ parents: [String: FolderFacts], below library: String) throws {
+    // The same folders have more than one spelling on a Mac.
+    func spelled(_ path: String) -> String {
+      let lower = path.lowercased()
+      let data = "/system/volumes/data/"
+      return lower.hasPrefix(data) ? "/" + lower.dropFirst(data.count) : lower
+    }
+    for (path, facts) in parents where spelled(path).hasPrefix(spelled(library) + "/") {
+      if (try? Folder(path)) != nil { continue }
+      let isOpened = facts.access?.contains(":allow") == true
+      guard facts.owner == 0, facts.mode & 0o022 == 0, !isOpened else {
+        throw Problem.notAllowed(path)
+      }
     }
   }
 
