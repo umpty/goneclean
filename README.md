@@ -4,11 +4,9 @@
 
 Removes applications from a Mac with everything that belongs to them, and puts them back when you change your mind.
 
-Not released yet.
-
 ## Install and update
 
-Needs macOS 15 or newer. Open the disk image and drag goneclean to Applications. To update, do the same.
+Needs macOS 15 or newer. Open the disk image of the [latest release](https://github.com/umpty/goneclean/releases/latest) and drag goneclean to Applications. To update, quit goneclean first and do the same.
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
@@ -26,7 +24,7 @@ Choose an application on the left. On the right is everything that was found, in
 
 **Leftovers** lists what has the identifier of an application that is nowhere on this Mac. An application on a disk that is not connected looks as if it is gone, so look before you remove.
 
-It looks for settings, data, containers, caches, web data, logs, open windows, recent documents, scripts, background agents, and what Homebrew keeps about it. It never looks in Documents, the keychain and iCloud Drive.
+It looks for settings, data, containers, caches, web data, logs, open windows, recent documents, scripts, background agents, and what Homebrew keeps about it. It never takes anything from Documents, the keychain or iCloud Drive. In Documents it only looks for copies of applications.
 
 **macOS** lists the applications that are a part of macOS. macOS keeps them on a sealed disk, so they cannot be removed and take the same space for ever. **Hide** does what works and lasts after a restart: it takes one out of the Dock and switches its widgets off. It stays in Apps and in Spotlight. **Show Again** brings back what was hidden, to the place in the Dock where it was, also when several were hidden.
 
