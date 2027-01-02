@@ -41,4 +41,50 @@ struct ErrandTests {
     // Nothing is made, so what the record says about it does not matter.
     try errand(stage, facts(0o775)).check(stage.layout)
   }
+
+  private func application(_ stage: Stage, _ facts: FolderFacts) -> Errand {
+    let folder = "\(stage.root)/Applications/Vendor"
+    let place = "\(folder)/Tool.app"
+    let move = Move(
+      from: "\(stage.layout.home)/.Trash/x\(place)", to: place,
+      identity: FileIdentity(device: 1, number: 2, born: 3, kind: .folder, owner: 0),
+      parents: [folder: facts])
+    return Errand(home: stage.layout.home, moves: [move])
+  }
+
+  @Test func makesAFolderForApplicationsOnlyWithoutWritingForStrangers() throws {
+    let stage = try Stage()
+    let me = getuid()
+    func folder(_ mode: UInt16, _ owner: UInt32, _ group: UInt32, _ access: String? = nil)
+      -> FolderFacts
+    {
+      FolderFacts(mode: mode, owner: owner, group: group, flags: 0, access: access)
+    }
+    // As the Finder and installers make them.
+    for usual in [folder(0o755, me, 80), folder(0o775, 0, 80), folder(0o755, 0, 0)] {
+      try application(stage, usual).check(stage.layout)
+    }
+    let allow = "!#acl 1\ngroup:ABCDEFAB:everyone:12:allow:write\n"
+    let more = [
+      folder(0o777, me, 80), folder(0o757, 0, 0), folder(0o775, me, 20),
+      folder(0o755, me + 1, 80), folder(0o755, 0, 0, allow),
+    ]
+    for asked in more {
+      #expect(throws: Errand.Problem.self) { try application(stage, asked).check(stage.layout) }
+    }
+  }
+
+  @Test func givesAFolderThatIsMadeAgainNoFlagThatLocksIt() throws {
+    let stage = try Stage()
+    let (_, made) = try Folder(stage.root).make("again")
+    let path = "\(stage.root)/again"
+    defer { unsafe chflags(path, 0) }
+    let flags = UInt32(UF_IMMUTABLE | UF_APPEND | UF_HIDDEN)
+    Folder.restore(
+      made,
+      like: [path: FolderFacts(mode: 0o755, owner: getuid(), group: getgid(), flags: flags)])
+    var status = stat()
+    #expect(unsafe lstat(path, &status) == 0)
+    #expect(status.st_flags == UInt32(UF_HIDDEN))
+  }
 }

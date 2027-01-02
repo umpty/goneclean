@@ -101,23 +101,38 @@ package struct Errand: Codable, Sendable {
       if !isLeaving, place.hasPrefix(layout.library + "/"), move.identity.owner != 0 {
         throw Problem.notAllowed(place)
       }
-      try Self.checkMade(move.parents ?? [:], below: layout.library)
+      let user = (try? Folder(home).identity().owner) ?? 0
+      try Self.checkMade(move.parents ?? [:], layout, user: user)
     }
   }
 
-  /// A folder of the library that has to be made belongs to root, and nobody else may write in it, whatever the
-  /// record says. One that is there is not touched.
-  private static func checkMade(_ parents: [String: FolderFacts], below library: String) throws {
+  /// A folder that has to be made must not be open to others, whatever the record says. In the library it belongs
+  /// to root alone. For applications it may also belong to the user and be written by administrators, as the Finder
+  /// and installers make it. One that is there is not touched.
+  private static func checkMade(
+    _ parents: [String: FolderFacts], _ layout: Layout, user: UInt32
+  ) throws {
     // The same folders have more than one spelling on a Mac.
     func spelled(_ path: String) -> String {
       let lower = path.lowercased()
       let data = "/system/volumes/data/"
       return lower.hasPrefix(data) ? "/" + lower.dropFirst(data.count) : lower
     }
-    for (path, facts) in parents where spelled(path).hasPrefix(spelled(library) + "/") {
+    func isBelow(_ path: String, _ folder: String) -> Bool {
+      spelled(path).hasPrefix(spelled(folder) + "/")
+    }
+    let administrators: [UInt32] = [0, 80]
+    for (path, facts) in parents {
+      let isLibrary = isBelow(path, layout.library)
+      guard isLibrary || layout.applications.contains(where: { isBelow(path, $0) }) else {
+        continue
+      }
       if (try? Folder(path)) != nil { continue }
+      let isOwned = facts.owner == 0 || (!isLibrary && facts.owner == user)
+      let isGroupClosed =
+        facts.mode & 0o020 == 0 || (!isLibrary && administrators.contains(facts.group))
       let isOpened = facts.access?.contains(":allow") == true
-      guard facts.owner == 0, facts.mode & 0o022 == 0, !isOpened else {
+      guard isOwned, isGroupClosed, facts.mode & 0o002 == 0, !isOpened else {
         throw Problem.notAllowed(path)
       }
     }

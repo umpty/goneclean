@@ -336,7 +336,8 @@ package final class Folder: Sendable {
       defer { unsafe acl_free(UnsafeMutableRawPointer(list)) }
       _ = unsafe acl_set_fd_np(descriptor, list, ACL_TYPE_EXTENDED)
     }
-    _ = fchflags(descriptor, facts.flags)
+    // A flag that locks it would stay for good, so only the one that hides comes back.
+    _ = fchflags(descriptor, facts.flags & UInt32(UF_HIDDEN))
   }
 
   /// Opens a folder below this one, and makes what is missing of the way. What a user makes is for him only, and what
