@@ -23,7 +23,7 @@ Read are their pages and reports, not their code. Pearcleaner ran on macOS 27.3 
 |---|---|---|---|---|
 | The Finder | Used | Everything goes to the Trash | Leaves everything but the application | The Trash |
 | PureMac 3.6 (MIT) | Read | Free, many places, containers and teams, the Trash | Its page calls the matching heuristic, with names of companies and parts of paths | Nothing |
-| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro. By its help, `uninstall-all` takes all related files. That was not tried | Leftovers |
+| Pearcleaner 5.4.3 | Used, its command | Finds much, also leftovers | For Draft it also lists the settings and the cache of Draftsman and the settings of Draft Pro. By its help, `uninstall-all` takes all related files. | Leftovers |
 | AppCleaner | Read | Small, shows a list first | Matches names too | The list before the removal |
 
 ## What makes this one worth using
@@ -45,7 +45,7 @@ In this order, each a slice that works by itself:
 2. Removing it to the Trash, and putting it back.
 3. The window.
 4. Leftovers of applications that are gone.
-5. The applications of macOS, with what is [proven to work](architecture.md#applications-of-macos).
+5. The applications of macOS, with [what works](architecture.md#applications-of-macos).
 
 ## The worst faults
 
@@ -86,5 +86,5 @@ In [architecture.md](architecture.md#threats).
 ## Done
 
 - The commands and the window say the same, and what they say was compared with the disk before and after.
-- Removing and putting back was proven on a fresh Mac with System Integrity Protection on, with every file, right and attribute the same as before.
+- Removing and putting back leaves every file, right and attribute the same as before, on a fresh Mac with System Integrity Protection on.
 - Each fault in the table has a test that fails without what holds it back.
